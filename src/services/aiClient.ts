@@ -262,6 +262,28 @@ async function postJson<T>(
       }
       return data as T;
     },
+// async function postJson<T>(
+//   url: string,
+//   body: unknown,
+//   timeoutMs = 18_000,
+//   signal?: AbortSignal,
+//   maxRetries = 1
+// ): Promise<T> {
+//   return executeWithResilience<T>(
+//     async (innerSignal) => {
+//       const res = await fetch(url, {
+//         method: 'POST',
+//         headers: { 'Content-Type': 'application/json' },
+//         body: JSON.stringify(body),
+//         signal: innerSignal,
+//       });
+//       const data = await res.json().catch(() => ({}));
+//       if (!res.ok) {
+//         const msg = (data as { error?: string })?.error || `Request failed (${res.status})`;
+//         throw new Error(msg);
+//       }
+//       return data as T;
+//     },
     {
       timeoutMs,
       maxRetries,
