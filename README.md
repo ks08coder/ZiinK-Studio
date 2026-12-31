@@ -10,6 +10,8 @@
 
 Workspace and note-taking web app built with Node/Express, React, and TypeScript, featuring Block Notes, Flow Markdown, Smart Ink, document editing, and role-based access controls.
 
+> **Sample notebooks:** The app comes preloaded with **four sample notebooks** so you can explore right away. Feel free to delete any or all of them and proceed with your own personal use.
+
 ## Reach Me
 
 - **Bugs & feedback:** [GitHub Issues](https://github.com/ks08coder/ZiinK-Studio/issues) (steps to reproduce, screenshots, or console logs are gold)
