@@ -1,0 +1,184 @@
+Execute the full overhaul below across **ZinK Studio** and **ZinK Core v2**, verify everything with real commands and simulations, and return a complete engineering report.
+
+### Core Execution Rules
+- Inspect existing files, routes, types, tests, and build scripts before editing; reconcile existing modules instead of creating duplicate systems.
+- Never fabricate metrics, benchmarks, or test outcomes; separate **measured results**, **target budgets**, and **unverified/skipped checks**.
+- Avoid stubs or silent fallbacks; preserve backward compatibility where practical.
+
+### Repository Context & Guardrails (Do Not Break)
+- **Engine & backend:** `src/engine/zinkCoreV2/{ontology,retrieval,classifier,generators,index}.ts`, `aiClient.ts`, `server.ts`, `firestore.rules`, and all `/api/v1/zink-core/*` routes (`info`, `ask`, `search`, `summarize`, `classify`, `contradictions`, `math`, `autocomplete`, `flashcards`, `quiz`, `mindmap`, `lecture-structure`, `train`, `evaluate`, `weights`, `weights/import`, `ontology`, `dataset/export`).
+- **UI & workspace modules:** `WorkspaceTabBar.tsx`, `BlockNotesEditor.tsx`, `FlowMarkdownEditor.tsx`, `TemplateGalleryModal.tsx` (492 templates), `InfiniteCanvas.tsx`, `FloatingCalculator.tsx`, `FacultyWhiteboardModal.tsx`, `StudyCalendarModal.tsx`, `StudyAnalyticsModal.tsx`, `CollabRoomModal.tsx`, `WebSearchBrowserModal.tsx`, and `CustomizationModal.tsx`.
+- **Data & taxonomy contracts:** `Book -> Notebook -> Note -> Page` hierarchy; existing exports (`.docx`, `.html`, `.md`, `.rtf`, `.txt`, `.json`, `.ics`, PDF); existing 10 intents, 12 domains, 3 difficulty tiers; V1–V7 corpus lineage (`dataset.ts`–`datasetV7.ts`, 18,571 samples).
+- **Safety & runtime bounds:** Zero `eval()`, `new Function()`, or `dangerouslySetInnerHTML`; prompt-injection fencing on untrusted/OCR/URL inputs; zero client-side secrets; respect/tune existing timeout guards (`3s` cloud autocomplete, `5.5s` block actions, `11s` OCR, `12–18s` client `AbortController`), LRU caches (200 client, 120 router, 100 OCR SHA-256), bundle/memory budgets, and Firebase Spark free-tier limits.
+- **Migrations & concurrency:** Safe IndexedDB/localStorage/weight schema migrations, multi-tab + split-comparison + `?room=` collab edit locking/undo safety, and reduced-motion/high-contrast/archival/accessibility support.
+
+### 1. Mobile & Tablet Responsiveness Overhaul
+- Treat current mobile and tablet layouts as **not properly optimized**—fix clipping, cramped toolbars, touch targets, virtual-keyboard occlusion, split-view overflow, and portal/dropdown positioning.
+- Implement responsive breakpoints for phones (`<640px`), tablets (`640px–1024px`, portrait/landscape), and desktop (`>1024px`) with bottom sheets, drawers, scrollable/collapsible strips, and `env(safe-area-inset-*)`.
+- Add stylus-only ink mode, palm rejection, pinch zoom/pan parity, thumb-reachable undo/redo/scratchpad triggers, and rotation state preservation.
+
+### Smart Ink Overhaul (Shapes, Complex Curves & Handwritten Text)
+- **Stroke & Curve Pipeline:** Capture high-rate Pointer Events with `getCoalescedEvents()` and `predictedEvents` (where available), filter jitter with velocity/curvature-aware smoothing, fit cubic Bézier / Catmull-Rom splines across pen-up/pen-down segments, and render active strokes on a dedicated top-layer canvas separate from static/grid/slide layers.
+- **Simple-to-Complex Shape Recognition:** Upgrade QuickShape beyond basic rectangles/ellipses/arrows to recognize **triangles, polygons, stars, arcs, semicircles, parabolas/sine-like waves, brackets/braces, connectors/polylines, callout boxes, and multi-stroke composite diagrams** (e.g., axes, Venn/flow nodes), with confidence thresholds, live snap previews, one-tap "Keep Raw Ink", and Undo.
+- **Handwritten Text & Math Tuning:** Add stroke-group clustering (line/word/baseline segmentation + cursive/print/mixed-script tolerance), ink-to-text & ink-to-LaTeX conversion, inline "Convert to Text / Equation / Block" actions, and SHA-256/perceptual caching with partial-region fallback on OCR timeouts.
+- **Ergonomics & Scribble Controls:** Keep scribble-to-erase strictly distinct from writing via dwell/velocity/stroke-reversal heuristics, add stylus-only ink mode + palm rejection + angle/axis snapping, and preserve ink/recognition state across rotation and zoom.
+
+### 2. Command Palette & Keyboard Shortcuts
+- Build a keyboard-first **Command Palette** (`Cmd/Ctrl+K` globally; `?` for shortcut help) with fuzzy search across commands, slash actions, headings, pages, blocks, flashcards, and recent queries.
+- Standardize conflict-free shortcuts across editors, canvas, whiteboard, focus mode, and scratchpad (OS-aware labels, overrides/rebinding, chorded quick-jumps).
+
+### 3. NotebookLM-Grade AI & Grounding Engine (ZinK Core v2 Flagship Upgrade)
+- **Positioning:** Engineer ZinK Core v2 as a source-first research & synthesis engine that rivals or beats NotebookLM on citation traceability, multi-source auditing, and offline/no-key resilience—without claiming local statistical models equal frontier LLMs on freeform prose.
+- **Source-Aware Ingestion & Chunking:** Parse PDFs, slides, transcripts, OCR spans, tables, equations, and notes with structural metadata (`sourceId`, `title`, `headingPath`, `page`/`slide`/`timestamp`, `chunkId`), preserving tables/formulas and overlapping chunks cleanly.
+- **Multi-Stage Retrieval & Packing:** Blend BM25 + dense/vector search via Reciprocal Rank Fusion (RRF), query rewriting/multi-query expansion, reranking (lexical/semantic + citation/recency priors), deduplication, and **source-balanced context packing** (token budgets + anti-lost-in-the-middle ordering).
+- **Span-Level Clickable Citations:** Return structured `{ claim, citations[] }` from `/ask` with exact quotes and offsets; render numbered inline pills that open the source viewer, scroll to the passage, and highlight the excerpt.
+- **Notebook-Scoped Synthesis & Studio Modes:** Support multi-document comparison, contradiction/agreement tables, study guides, FAQs, briefings, and **Strict Sources Only** vs. **Sources + General Knowledge (explicitly labeled)** toggles.
+- **Split Continue vs. Answer vs. Insert:** Keep **Continue** strictly for mid-sentence style/flow (never invents facts/citations); route explicit questions/commands to grounded **Answer / Ask**; support structured **Insert/Add** (blocks, tables, flashcards, callouts).
+- **No-Key / Offline Extractive Synthesis:** When `GEMINI_API_KEY` is absent/offline, synthesize via **extractive multi-chunk stitching + verified quotes** + deterministic math instead of weak generative guessing.
+- **Right-Click "Answer with AI":** Snapshot `{ text, range, editorMode, rect, pageId, blockId }` on `contextmenu` before focus shifts; clamp `(x, y)` to viewport; dismiss on `Esc`/scroll; single menu owner across Blocks, Flow, and Canvas with **Answer with AI**, **Explain simply**, **Verify & cite**, **Continue from here**, and **Add as Callout/Block** (`AbortController`, streaming/progress, one-click **Undo**).
+- **Next-Line & Inline Commands:** `/ask <q>`, `/answer <q>`, leading `??`, leading `=`, and `-> ai` / `::` on `Enter`, inserting below with an `AI` gutter pill, `Tab` accept, `R`/escalate retry, and `Ctrl/Cmd+Z` revert.
+- **Hard No-Context Fallback & Provenance Badges:** Abstain on low confidence (`"Not found in sources/notes"` + `[Search Web / Escalate to Gemini]`, `[Ask General (Unverified)]`, `[Insert TODO / Open Question]`), tagged with `[Grounded: N sources]`, `[General AI]`, or `[Local Draft — unverified]`.
+- **Grounded RAG Evaluation Suite:** Benchmark groundedness/faithfulness, citation precision, multi-hop recall, source coverage, and unanswerable-question refusal rate alongside classifier metrics.
+
+### 4. Onboarding, Guides, Scratchpad & True Focus Mode
+- Add a 3-tile launch strip (**Quick Note / Scribble**, **Import / Research**, **Teach / Whiteboard**) plus `?safe=1` / reset-layout recovery.
+- Replace blocking modals with non-blocking coachmarks and a global **Show Guides: On/Off** toggle (plus per-feature `"Don't show again"` in `localStorage`).
+- Add a global **Quick Scratchpad / Scribble** drawer (`Alt+S` or corner nib) with **Text** and **Ink** (raw scribble, no surprise snapping) tabs, Inbox storage, and one-click promotion to Note, Page, or Flashcards.
+- Implement **True Focus Mode** (`Ctrl/Cmd+.` or `Shift+F`) hiding sidebars, tab bars, ribbons, calculators, analytics pills, and drawers—leaving only the document/canvas plus a hover `Exit Focus` pill, with optional Typewriter/Dim mode.
+
+### 5. Whiteboard Strategy & Knowledge Graph Decluttering
+- Position **Faculty Whiteboard** with **Lecture Deck**, **Derivation Sheet**, and **Concept Board** presets, auto-collapsing toolbars while drawing, **Layers** (lock/hide/reorder), frame culling, and semantic zoom label hiding.
+- Fix **Knowledge Graph** clutter: default to **1–2 hop ego view**, filter by Book/Notebook/Tag/Link type, hide orphans by default, collapse notebooks into hubs, support shortest-path highlighting, and cap edges with a `"Show all"` warning.
+
+### 6. Stronger Algorithms, Faster Startup & 70,000+ Corpus Scaling
+- **Faster Startup:** Ship pre-built, checksum-verified `weights.v2.json` as default instead of boot-time retraining; separate static/PWA hosting from API compute; make `/api/v1/zink-core/train` async with status polling.
+- **Algorithms:** Keep BM25 + RRF/MMR retrieval and safe recursive-descent math/unit parsing. Add calibrated confidence/temperature scaling + abstention, char n-gram/subword features, hard-negative mining, hybrid reranking, and lazy-loaded WebGPU/WASM embedding/reranker fallback where supported.
+- **50,000+ Pipeline:** Expand cleanly to **50,000+** labeled examples (multilingual/code-switched, typos, shorthand, multi-hop intents, traps, OOD prompts) with **deduplicated, template/group-aware splits**, class-balance checks, and **early stopping** (cap Perceptron epochs ~5–12 on validation macro-F1 rather than blind V8+ inflation). Document request/response schemas, auth, error codes, and rate limits for `/api/v1/zink-core/*`.
+
+### 7. Additional Features
+- **Leech / Weakest Concepts Queue**
+- **Diff / Version Snapshots** before AI/bulk edits with restore
+- **Inline Math & Unit Preview** in Flow & Scratchpad
+- **Citation-Locked "Quote or Refuse" Mode**
+- **Lossless Markdown + YAML Frontmatter** round-trips & sandboxed JSON **User Pack** import/export
+- **Stale-Cache & Offline Conflict Inspector** (timestamps, partial OCR warnings, copy-on-conflict diffs)
+- **Audio Overview & Offline TTS Parity** (with grounded script citations & playback states)
+- **Smart Source Gap & Contradiction Pinboard**
+- **Voice-to-Structured-Note & Exam Mistake Notebook**
+- **Canvas-to-Flashcard / Derivation-to-Quiz Extraction**
+
+### 8. Security, Sync, Trade-Offs & Docs Fixes
+- Harden `/dev` auth (`ZINK_ADMIN_EMAIL` + `ZINK_ADMIN_TOKEN`: timing-safe comparison, rate limiting, short-lived sessions/CSRF hygiene, audit logs).
+- Harden SSRF defenses (DNS resolution + IP range blocking for loopback, RFC1918, link-local, metadata, IPv6; redirect checks; byte/timeout caps).
+- Implement deterministic IndexedDB-to-Firestore conflict handling (revision vectors or copy-on-conflict snapshots) and document partial-failure UI states.
+- Deduplicate `comparison_report.md` and `USEFULNESS_REPORT.md`; fix matrix inaccuracies (Goodnotes typed/audio + ink, Obsidian native PDF export, Audio Overviews parity, OneNote/Excalidraw vs. Teachmint scope, Render cold-start caveat, `"Best Fit"` row, labeled estimates).
+
+### 9. Mandatory Simulations, Full Test Suite & Final Report
+- Run unit, integration, API contract, security (auth/SSRF/XSS/injection), offline/reconnect, and Playwright E2E tests across phone (`<640px`), tablet (`640px–1024px`, portrait/landscape), and desktop (`>1024px`) viewports.
+- Simulate Continue vs. `/ask` vs. `??` vs. `=` vs. right-click edge cases (stale selection, viewport clamping, cancel, undo, zero-context abstention), multi-source RAG citation highlighting, strict refusal, no-key extractive fallback, cold/warm startup, concurrency, 50k+ training/eval & abstention curves, coalesced ink/palm rejection/snap undo/layers/export, 1–2 hop graph stress, multi-tab/collab edit races, Focus Mode, Scratchpad, Guides, Command Palette, migrations, and `?safe=1`.
+- Output a **Final Verification & Simulation Report**: (1) Executive summary & readiness gate, (2) Feature-by-feature test/simulation matrix, (3) ML, retrieval & RAG grounding report, (4) Startup & latency benchmarks, (5) Mobile/tablet/desktop audit, (6) Security, sync, migrations & open risks.
+### 10. Infrastructure Quotas, PWA Lifecycle, Collab Safety & Phased Delivery
+- **Free-tier resilience:** Account for ephemeral filesystems, idle spin-downs, and workspace hour/quota caps (batch Firestore writes, tear down unused listeners, enforce doc-size checks, and degrade gracefully to local-only mode on quota/network errors).
+- **PWA & cache hygiene:** Separate static asset caching from API calls, version service workers cleanly, and surface a non-intrusive "Update available" prompt instead of serving mismatched client/API contracts.
+- **Collab room security:** Enforce room-level authorization, write rate-limits, and embed/URL sanitization for polls, chat, and shared resources.
+- **Privacy in testing:** Keep OOD/abstention/error harnesses on synthetic or explicitly sanitized fixtures; never log raw user notes, OCR payloads, or credentials.
+- **Phased rollout & proof:** Deliver in working increments (P0: Continue/Ask split, citations, right-click/inline commands, mobile/focus/scratchpad, security fixes; P1: graph/whiteboard presets, extra study features, 50k+ pipeline & evals) and include exact commands plus failure screenshots/traces for every failed check.
+
+### 11. PDF & Word (.docx) Imports + Dedicated Editors
+- Add first-class PDF and `.docx` importers with worker/streaming parsing, size limits, original-file preservation, and safe XML/ZIP/SVG/annotation sanitization (block XXE, zip-slip, macros, and embedded scripts).
+- Build a dedicated **PDF Editor** mode: page thumbnails, zoom/fit, color highlights, sticky annotations, ink markup (sharing Smart Ink/caching), page operations, and click-to-highlight citation jumps from AI answers.
+- Build a dedicated **Word (.docx) Editor** mode: paginated layout view, headings/lists/tables/comments, `.docx` export, and diff-checked promotion/sync with Blocks & Flow Markdown.
+- Feed PDF pages/boxes and `.docx` sections/tables into the unified RAG chunker with `sourceId`, `page`/`section`, and bounding/offset citations; support "View Original" vs. "Editable Copy" and snapshot/conflict handling on sync.
+- Add verification checks for: corrupt/password-protected/scanned PDFs, large multi-MB `.docx` memory/timeout bounds, round-trip export fidelity, XSS/XXE/zip-slip fixtures, and mobile/tablet viewport usability. 
+
+### 12. Academic Metadata, Storage Quotas, Backups & Observability
+- Extract bibliographic metadata (title, authors, year, DOI/arXiv/ISBN where present) from PDFs and `.docx` imports; support APA/MLA/IEEE/Chicago citation formatting and flag unanchored claims prior to export.
+- Handle encrypted, corrupted, or multi-page scanned PDFs gracefully with queued OCR, progress/cancel controls, and clear fidelity notices ("View Original" vs. "Editable Copy").
+- Add `navigator.storage.estimate()` quota warnings, LRU eviction for media/OCR caches, and full workspace backup/restore + vault `.md`/YAML export.
+- Add structured error boundaries (redacting raw notes, OCR text, tokens, and PII), weight-checksum/health reporting, and feature-flag kill-switches for cloud escalation and WebGPU/WASM modules.
+- Include verification checks for: quota-exceeded fallback, corrupt/locked PDFs, backup/restore round-trips, citation formatting accuracy, and zero sensitive-data leakage in logs/traces.
+
+
+### 13. School-Ready Governance, Classroom Controls & Air-Gapped Mode
+- Add an **Air-Gapped / Zero-Cloud School Mode** config flag that disables external LLM/web calls, third-party embeds, and telemetry by default.
+- Add **Teacher & Classroom Controls**: per-page/assignment AI lock toggle, rubric/comment annotations, anonymized class mastery summaries, syllabus-to-blueprint mapping, assignment dropboxes, and CSV/PDF grade exports.
+- Add **Study & Exam Features**: Leech / Weakest Concepts Queue, Diff / Version Snapshots with restore, Inline Math & Unit Preview, Citation-Locked "Quote or Refuse" Mode, Lossless Markdown + YAML frontmatter & sandboxed User Pack import/export, Stale-Cache & Offline Conflict Inspector, Audio Overview & Offline TTS parity, Smart Source Gap & Contradiction Pinboard, Voice-to-Structured-Note & Exam Mistake Notebook, Canvas-to-Flashcard / Derivation-to-Quiz extraction, Lab & Equation Sheet Vault, bilingual/vernacular study glossaries, consent-scoped parent/guardian progress digests, and offline LAN/classroom sync.
+- Add **Privacy & Compliance Foundations**: PII/student-ID redaction before optional cloud escalation, data export/erasure/retention policies, consent/grievance hooks, audit-safe error logs, and support for school DPAs/FERPA/COPPA/DPDP workflows.
+
+### 14. Organizational Hierarchy, Team Workspaces & Management Panels
+- **Multi-Level Org & Team Model:**
+  - Institutional/academic tree: `Organization / District -> Campus / Branch -> Department -> Grade / Cohort -> Section / Class -> Roster (Faculty, TAs, Students, Guardians, Auditors)`.
+  - Research/product/agency tree: `Workspace / Org -> Division / Pod -> Team / Squad -> Project / Notebook -> Role (Owner, Admin, Editor, Reviewer, Commenter, Viewer, Guest)`.
+  - Support **multi-membership** (e.g., a faculty member teaching two sections and co-leading a research squad) and **external/federated guests** with time-boxed access and automatic expiry.
+- **Policy Inheritance, Overrides & Delegated Admin:**
+  - Rules flow downward by default (AI lock, cloud escalation, web search, OCR/PDF upload limits, citation-lock, retention timers, export permissions, theme/brand tokens).
+  - Support **scoped overrides** (allow/deny/cap at department, class, or team level) with **effective-policy resolution previews** ("why is this disabled for User X?"), approval workflows, and mandatory audit logs.
+  - Support **delegated RBAC** (e.g., Section Lead can manage rosters/assignments but cannot change org SSO, retention policies, or billing).
+- **Team Collaboration & Ownership Mechanics:**
+  - **Shared Spaces vs. Private Vaults:** Clear separation between org/team-owned assets (survive member offboarding) and personal drafts (never silently exposed on exit).
+  - **Check-out / Soft Locks & Presence:** Real-time presence indicators, section/block-level soft locks, conflict-free merge/fork queues, and **Ownership Transfer** (single or bulk reassignment when staff leave).
+  - **Review & Approval Pipelines:** Draft -> In Review -> Changes Requested -> Approved -> Published states for syllabi, lab sheets, rubrics, and research briefs, with inline diff/citation checks.
+  - **Shared Source Packs & Curated Libraries:** Versioned, read-only or forked curriculum/reference packs pushed to cohorts without clobbering student annotations.
+- **Management Panels (Gated by RBAC, SSO/SAML/OIDC & Step-Up Auth):**
+  - **Org & Team Hierarchy Panel:** Tree builder, drag/archive nodes, CSV/SIS/SCIM roster sync, seat/quota allocation, offboarding/transfer wizard, and dry-run policy simulator.
+  - **AI, Exam & Integrity Policy Panel:** Time-windowed Exam/Lock Mode, per-cohort AI toggles, PII/student-ID redaction rules, and Air-Gapped status indicator.
+  - **Content, Rubric & Pack Distribution Panel:** Publish packs, track adoption/acknowledgements, and roll back bad releases.
+  - **Audit, Retention & Compliance Panel:** Searchable/exportable immutable logs (redacted), legal hold/deletion queues, consent/DSAR tracking (aligned with India's DPDP Act phases—Consent Manager rules active from Nov 2026 and core duties from 13 May 2027—and amended COPPA data-retention/consent requirements), and safe read-only "View as Role" impersonation with persistent banners.
+- **Verification Checks:** RBAC escalation blocks, effective-policy inheritance/override tests, bulk roster import/rollback, offboarding asset survival, review/approval state transitions, exam AI-lock enforcement, air-gapped outbound-request blocking, and zero PII/token leakage in logs or exports.
+
+
+### 16. Individual-Free Guarantee, Org Rent/Subscriptions, /dev Pricing & Accounting, Premium Org Controls & Hardened Security
+- **Zero-Load Individual Guarantee:** Enforce a strict technical boundary where solo users never pay, sign in, or hit feature gates. IndexedDB, Smart Ink, local PDF/DOCX reading/export, Focus Mode, Scratchpad, and ZinK Core v2 offline routing/extractive synthesis stay client-side with zero server metering. Keep Personal Vaults isolated from Org Spaces so offboarding never locks or deletes personal notes.
+- **Org-Only Subscription/Rent Model & Spaces:** Charge only organizations/institutions for shared Spaces, roster/SIS sync, managed OCR/cloud indexing, Exam Lock Mode, RBAC/audit panels, and air-gapped/self-hosted support. Model billing as versioned rent/subscription plans (monthly, term, annual; seat bands; pilot/trial windows; grace periods; pause/suspend) without hard-coding a live payment gateway yet.
+- **Easy `/dev` Pricing & Accounting Studio:**
+  - Build a visual plan builder in `/dev` with **clone-and-edit versioning** (never mutate active invoices in place), live effective-price previews, seat-tier calculators, tax/GST-ready fields, promo/grant credits, and scheduled effective dates.
+  - Include **bulk & per-org rent overrides**, contract-term lock-ins, pilot-to-paid conversions, and a **double-entry-style mock accounting ledger** (invoices, payments, credit notes, refunds, write-offs, aging buckets, MRR/ARR/ARPU, seat utilization) with CSV/JSON exports clearly tagged `MOCK_LEDGER`.
+  - Support dry-run impact previews ("how many orgs/seats change if Plan B rises?") and one-click rollback to the prior plan snapshot.
+- **Premium Organizational Controls:**
+  - **Entitled Feature Matrix:** Per-org toggles for Air-Gapped Mode, Exam Lock Mode, BYO-key vs. managed cloud escalation, OCR concurrency caps, custom retention/legal-hold windows, watermarked exports, and domain-allowlisted embeds.
+  - **Delegated Billing & Compliance Ops:** Separate Billing Admins from Academic Admins; support DPDP-ready notice/consent/erasure hooks (ahead of India's 13 May 2027 substantive duties), amended COPPA retention/consent boundaries, and DSAR export queues.
+  - **Entitlement Enforcement:** Validate org tier, seat caps, and grace states server-side and in database rules—never rely on client `localStorage` or hidden buttons.
+- **Hardened `/dev` Auth & Session Security:** Gate `/dev` with timing-safe credential checks (`ZINK_ADMIN_EMAIL` + `ZINK_ADMIN_TOKEN`), strict rate limiting + backoff, short-lived `HttpOnly; Secure; SameSite=Strict` cookies, CSRF tokens on mutations, step-up re-auth for price/ledger/entitlement changes, MFA hook, optional IP allowlist, zero client secrets, and immutable redacted audit logs.
+- **Hardened Database Security:** Use default-deny Firestore Rules (`rules_version = '2'`) with explicit path checks, Admin SDK / verified-claim writes for plans, entitlements, and ledgers, strict schema validation, atomic transactions for seat/balance updates, and zero raw PII, notes, OCR text, or tokens in logs.
+- **Verification Checks:** Verify zero auth/billing traffic in solo mode; fail-closed 401/403 on unauthenticated `/dev` and billing mutations; run Firestore Emulator rules tests (unauth deny, cross-org isolation, blocked client ledger/price writes); test plan-version cloning, rollback, invoice/refund math, and CSV/JSON export integrity.
+
+### 17. Independent AI & Training Topology (Offline-Safe Split)
+- **Decoupled Service Architecture:** Host AI inference, OCR/indexing workers, and scheduled training/evaluation pipelines independently from the PWA shell, auth/session service, and `/dev` billing/admin console. Never couple live web traffic or startup health checks to AI training jobs.
+- **Offline-First Client Fallback (Zero-Load Guarantee):** Keep the PWA shell, IndexedDB Personal Vaults, Smart Ink, local PDF/DOCX viewing/export, citation lookups, and cached **ZinK Core v2** (`weights.v2.json` / compact local routing and extractive synthesis) fully functional with zero network access and zero server metering.
+- **Layered "Continuous Training" Model:**
+  - **Local / Live Layer:** Never run gradient updates or live weight mutations on user devices or request threads.
+  - **Queue / Ingestion Layer:** Route multi-PDF OCR, chunking, and embedding updates through isolated background workers with retry and dead-letter queues.
+  - **Batch Training & Evaluation Layer:** Run scheduled, off-peak fine-tuning/adapter jobs on consented, PII-redacted datasets with automated regression and citation-grounding gates.
+- **Versioned Weight Rollouts & Sync Outbox:** Publish immutable weight/adapter bundles with checksums, ETags, delta updates, and one-click rollback. Offline clients keep their last verified bundle until reconnected; queued uploads, lineage events, and rubric drafts persist in a local outbox and reconcile idempotently on reconnect.
+- **Exam & Air-Gapped Boundaries:** Support pre-cached local packs for offline Exam Lock Mode (explicitly defining submission/verification rules when disconnected) and enforce strict outbound-request blocks in Air-Gapped School Mode.
+- **Verification Checks:** Confirm cold/offline startup with the AI service stopped; verify queued OCR/outbox replay without duplicates; test bad-weight bundle rollback; validate zero blocking calls on solo/local flows.
+
+### 18. Universal Muscle-Memory & Habit Controls
+- **Tab & Window Habits:** Support context menus and shortcuts for **Close Tab**, **Close Other Tabs**, **Close Tabs to the Right**, **Close All Tabs** (with a non-blocking undo toast), **Duplicate Tab**, **Pin Tab**, **Split View**, and **Reopen Last Closed Tab / Session** (mirroring browser-style `Ctrl/Cmd + Shift + T` recovery for both single tabs and closed groups).
+- **Undo, Redo & Safety Nets:** Provide multi-step undo/redo across notes, ink, and layout changes, plus a **Recently Closed / Deleted Stack** so accidental bulk closes or group wipes never cause silent data loss.
+- **Universal Search & Command Palette:** Include a fast keyboard-first command launcher (`Ctrl/Cmd + K`) with fuzzy search across open tabs, recent files, headings, citations, and actions, plus a **Shortcut Cheat Sheet** (`?`) and customizable keybindings.
+- **Everyday Editor & File Habits:** Support **Find & Replace** (`Ctrl/Cmd + F/H`), **Zoom Reset** (`Ctrl/Cmd + 0`), **Copy Link to Block/Anchor**, **Paste as Plain Text**, **Drag-and-Drop Reorder**, **Quick Rename** (`F2`), **Auto-Save Status**, and **Escape to Dismiss** modals/drawers cleanly.
+- **Cross-Device Ergonomics:** Respect `prefers-reduced-motion`, keep touch/pointer hit targets comfortable, preserve scroll/selection state on tab switches, and keep every habit control local-first with zero server calls.
+
+### AI Studio Build -> External Hosting Portability Rules
+- **Environment-Driven Targets:** Never couple app startup, routing, CORS, or auth to AI Studio preview domains or hosting wrappers. Drive API, worker, and database endpoints strictly via validated environment config with safe offline/local fallbacks.
+- **Export-Ready Secrets Hygiene:** Zero secrets, admin tokens, or service-account material in client code or committed fixtures. Document exact server-side env vars and local `.env.example` placeholders for external deployment.
+- **Self-Contained Verification:** Keep reproducible build, lint, unit, Firestore Emulator, and E2E commands in the repo so verification does not depend on AI Studio's ephemeral sandbox.
+
+### 15. Release Engineering, Billing Ledger Invariants & Sync Conflict Resolution
+- **Billing & Accounting Invariants:** Store monetary amounts as integer minor units (e.g., paise/cents) to avoid floating-point drift; enforce idempotency keys on mock invoices, payments, credits, refunds, and write-offs; snapshot plan rates/GST flags onto issued contracts/invoices so template edits never mutate historical ledgers.
+- **Offline & Air-Gapped Conflict UX:** Define deterministic resolution for simultaneous edits across tabs, devices, and Air-Gapped/LAN sync—revision vectors or copy-on-conflict snapshots for notes/annotations, explicit lock-epoch checks for rubrics/assignments, and clear stale-cache/partial-OCR banners before merge or overwrite.
+- **Migration & Rollback Discipline:** Version IndexedDB, `localStorage`, Firestore schemas, and `weights.v2.json` bundles with forward/backward guards, checksum verification, and one-click rollback to the prior known-good snapshot.
+
+### Hard Pass/Fail Release Gates (Per Batch)
+- **Batch 1 (P0 Core + Security):** Zero unauthenticated/non-admin 200s on `/dev` or billing mutations; SSRF/private-IP blocks verified; solo/offline mode makes zero auth/billing calls; `Continue` vs `/ask` vs `??` vs `=` and `?safe=1` verified.
+- **Batch 2 (Mobile, Ink & Docs):** Zero horizontal overflow/clipping at `<640px`, `640-1024px` (portrait/landscape), and `>1024px`; coalesced ink + Undo/snap + PDF/DOCX import/export and XXE/zip-slip/quota checks pass.
+- **Batch 3 (Org, Governance & /dev Billing):** Firestore Emulator rules pass (unauth deny, cross-org isolation, blocked client ledger/price writes); CSV/JSON `MOCK_LEDGER` exports match totals; Air-Gapped mode blocks outbound LLM/web/telemetry.
+- **Batch 4 (AI Topology, Scale & Evals):** App boots offline with AI workers stopped; outbox replays idempotently; 50k+ split/eval & grounding metrics recorded without fabricated numbers; all failed checks include exact commands and traces/screenshots.
+
+### Additions Only (Guardrails & Execution Discipline)
+- **No-Fabrication / Missing-Tool Stop Rule:** Never fabricate metrics, benchmarks, command outputs, Emulator results, or Playwright screenshots; mark unavailable checks as **unverified/skipped**.
+- **Solo-Free Entitlement Invariant:** Solo/individual users must never hit an auth wall, cloud AI meter, paywalled core editor, or org-exit lockout on their Personal Vault.
+- **4-Batch Execution Discipline:** Run in gated batches (**Batch 1 / P0** -> **Batch 2** -> **Batch 3** -> **Batch 4 / P1**) unless explicitly told to run everything in one turn.
+
+- Update the relevant docs (including README/setup/env notes and fixing any stale matrix/roadmap entries) and write clear changelogs after each batch so you can see exactly what changed.

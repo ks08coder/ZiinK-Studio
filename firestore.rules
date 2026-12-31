@@ -1,0 +1,622 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Security Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'venomvalentineverse@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isParentBookOwner(bookId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/books/$(bookId)) &&
+        get(/databases/$(database)/documents/books/$(bookId)).data.ownerId == request.auth.uid;
+    }
+
+    // ---- Validation Blueprints (called on create & update; never uses existing()/diff()) ----
+    function isValidUserAccount(d) {
+      return isValidId(d.id) &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 254 &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 80 &&
+        d.status in ['active', 'suspended'] &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidPublicProfile(d) {
+      return d.uid is string && d.uid == request.auth.uid && d.uid.size() <= 128 &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 80 &&
+        d.initials is string && d.initials.size() >= 1 && d.initials.size() <= 4 &&
+        d.avatarColor is string && d.avatarColor.size() >= 4 && d.avatarColor.size() <= 16 &&
+        d.planTier in ['free', 'pro', 'edu'] &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidPrivateInfo(d) {
+      return d.uid is string && d.uid == request.auth.uid && d.uid.size() <= 128 &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 254 &&
+        d.role in ['user', 'faculty', 'admin'] &&
+        (!('aiRequestsToday' in d) || (d.aiRequestsToday is number && d.aiRequestsToday >= 0 && d.aiRequestsToday <= 100000)) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidBook(d) {
+      return isValidId(d.id) &&
+        d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 120 &&
+        d.description is string && d.description.size() <= 500 &&
+        d.accentColor is string && d.accentColor.size() >= 4 && d.accentColor.size() <= 16 &&
+        d.isFavorite is bool &&
+        d.isPublic is bool &&
+        (!('pageCount' in d) || (d.pageCount is number && d.pageCount >= 0 && d.pageCount <= 50000)) &&
+        (!('sourceCount' in d) || (d.sourceCount is number && d.sourceCount >= 0 && d.sourceCount <= 10000)) &&
+        (!('classroomTag' in d) || (d.classroomTag is string && d.classroomTag.size() <= 80)) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidPageSummary(d) {
+      return isValidId(d.id) &&
+        d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        isValidId(d.bookId) &&
+        d.noteId is string && d.noteId.size() >= 1 && d.noteId.size() <= 128 &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 160 &&
+        d.excerpt is string && d.excerpt.size() <= 8000 &&
+        d.viewMode in ['canvas', 'notes', 'hybrid'] &&
+        d.wordCount is number && d.wordCount >= 0 && d.wordCount <= 500000 &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidSource(d) {
+      return isValidId(d.id) &&
+        d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        isValidId(d.bookId) &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 160 &&
+        d.kind in ['pdf', 'epub', 'txt', 'md', 'docx', 'pptx', 'gdocs', 'image', 'paste', 'url', 'youtube', 'audio', 'video'] &&
+        (!('origin' in d) || (d.origin is string && d.origin.size() <= 500)) &&
+        d.selected is bool &&
+        d.wordCount is number && d.wordCount >= 0 && d.wordCount <= 5000000 &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidStudyLog(d) {
+      return isValidId(d.id) &&
+        d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        (!('bookId' in d) || (d.bookId is string && d.bookId.size() <= 128)) &&
+        (!('bookTitle' in d) || (d.bookTitle is string && d.bookTitle.size() <= 120)) &&
+        d.mode in ['pomodoro', 'deep', 'sprint', 'review', 'lecture', 'custom'] &&
+        d.durationMin is number && d.durationMin >= 1 && d.durationMin <= 600 &&
+        (!('note' in d) || (d.note is string && d.note.size() <= 400)) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidApiToken(d) {
+      return isValidId(d.id) &&
+        d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        d.label is string && d.label.size() >= 1 && d.label.size() <= 80 &&
+        d.prefix is string && d.prefix.size() >= 4 && d.prefix.size() <= 20 &&
+        d.tokenHash is string && d.tokenHash.size() == 64 && d.tokenHash.matches('^[a-f0-9]{64}$') &&
+        d.scopes is list && d.scopes.size() >= 1 && d.scopes.size() <= 8 &&
+        d.scopes[0] is string && d.scopes[0].size() <= 64 &&
+        d.revoked is bool &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidTrainingSample(d) {
+      return isValidId(d.id) &&
+        d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        d.text is string && d.text.size() >= 3 && d.text.size() <= 1200 &&
+        d.intent is string && d.intent.size() >= 2 && d.intent.size() <= 40 &&
+        d.domain is string && d.domain.size() >= 2 && d.domain.size() <= 40 &&
+        d.difficulty in ['beginner', 'intermediate', 'advanced'] &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidSharedNotebook(d) {
+      return isValidId(d.id) &&
+        d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        isValidId(d.bookId) &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 140 &&
+        (!('description' in d) || (d.description is string && d.description.size() <= 400)) &&
+        d.shareCode is string && d.shareCode.size() >= 6 && d.shareCode.size() <= 32 && d.shareCode.matches('^[A-Z0-9\\-]+$') &&
+        d.platform in ['web', 'classroom', 'canvas', 'schoology'] &&
+        d.active is bool &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidCollabRoom(d) {
+      return isValidId(d.id) &&
+        d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        d.code is string && d.code.size() >= 6 && d.code.size() <= 24 && d.code.matches('^[A-Z0-9\\-]+$') &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 120 &&
+        d.sharedNote is string && d.sharedNote.size() <= 16000 &&
+        d.active is bool &&
+        (!('timerEndMs' in d) || d.timerEndMs == null || (d.timerEndMs is int && d.timerEndMs >= 0 && d.timerEndMs <= 4102444800000)) &&
+        (!('timerLabel' in d) || (d.timerLabel is string && d.timerLabel.size() <= 80)) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidRoomMessage(d) {
+      return isValidId(d.id) &&
+        d.roomId is string && isValidId(d.roomId) &&
+        d.authorId is string && d.authorId == request.auth.uid && d.authorId.size() <= 128 &&
+        d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80 &&
+        d.text is string && d.text.size() >= 1 && d.text.size() <= 2000 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidRoomTask(d) {
+      return isValidId(d.id) &&
+        d.roomId is string && isValidId(d.roomId) &&
+        d.text is string && d.text.size() >= 1 && d.text.size() <= 200 &&
+        d.done is bool &&
+        d.authorId is string && d.authorId.size() >= 1 && d.authorId.size() <= 128 &&
+        d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidRoomResource(d) {
+      return isValidId(d.id) &&
+        d.roomId is string && isValidId(d.roomId) &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 120 &&
+        d.url is string && d.url.size() >= 8 && d.url.size() <= 500 && d.url.matches('^https?://[^\\s]+$') &&
+        d.kind in ['link', 'youtube'] &&
+        d.authorId is string && d.authorId == request.auth.uid && d.authorId.size() <= 128 &&
+        d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidRoomPoll(d) {
+      return isValidId(d.id) &&
+        d.roomId is string && isValidId(d.roomId) &&
+        d.question is string && d.question.size() >= 1 && d.question.size() <= 200 &&
+        d.options is list && d.options.size() >= 2 && d.options.size() <= 6 &&
+        d.options[0] is string && d.options[0].size() >= 1 && d.options[0].size() <= 80 &&
+        d.votes is map && d.votes.size() <= 200 &&
+        d.authorId is string && d.authorId.size() >= 1 && d.authorId.size() <= 128 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidRoomMember(d) {
+      return isValidId(d.uid) &&
+        isValidId(d.roomId) &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 80 &&
+        d.role in ['owner', 'member'] &&
+        d.joinedAt is timestamp;
+    }
+
+    function isRoomActive(roomId) {
+      return exists(/databases/$(database)/documents/collabRooms/$(roomId)) &&
+        get(/databases/$(database)/documents/collabRooms/$(roomId)).data.active == true;
+    }
+
+    function isRoomOwner(roomId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/collabRooms/$(roomId)) &&
+        get(/databases/$(database)/documents/collabRooms/$(roomId)).data.ownerId == request.auth.uid;
+    }
+
+    function isRoomMember(roomId) {
+      return isSignedIn() && (
+        isRoomOwner(roomId) ||
+        exists(/databases/$(database)/documents/collabRooms/$(roomId)/members/$(request.auth.uid))
+      );
+    }
+
+    // ---- Admin Registry (read-only from client; bootstrap via email or console) ----
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, write: if false;
+    }
+
+    // ---- Table 1: Users (Root record + Split Public Profile & Private PII) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isVerified() && isOwner(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().id == userId &&
+        incoming().email == request.auth.token.email &&
+        incoming().status == 'active' &&
+        incoming().keys().hasAll(['id', 'email', 'displayName', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['id', 'email', 'displayName', 'status', 'createdAt']) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(userId) && isVerified() && isValidUserAccount(incoming()) && (
+        (isOwner(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName']) &&
+          incoming().id == existing().id &&
+          incoming().email == existing().email &&
+          incoming().status == existing().status &&
+          incoming().createdAt == existing().createdAt) ||
+        isAdmin()
+      );
+      allow delete: if false;
+
+      match /public/profile {
+        allow get: if isValidId(userId) && isSignedIn();
+        allow create: if isValidId(userId) && isVerified() && isOwner(userId) &&
+          isValidPublicProfile(incoming()) &&
+          incoming().keys().hasAll(['uid', 'displayName', 'initials', 'avatarColor', 'planTier', 'updatedAt']) &&
+          incoming().keys().hasOnly(['uid', 'displayName', 'initials', 'avatarColor', 'planTier', 'updatedAt']) &&
+          incoming().planTier == 'free' &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isVerified() && isValidPublicProfile(incoming()) && (
+          (isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'initials', 'avatarColor', 'updatedAt']) &&
+            incoming().uid == existing().uid &&
+            incoming().planTier == existing().planTier &&
+            incoming().updatedAt == request.time) ||
+          isAdmin()
+        );
+        allow delete: if false;
+      }
+
+      match /private/info {
+        allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isVerified() && isOwner(userId) &&
+          isValidPrivateInfo(incoming()) &&
+          incoming().keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['uid', 'email', 'role', 'aiRequestsToday', 'createdAt', 'updatedAt']) &&
+          incoming().email == request.auth.token.email &&
+          incoming().role == 'user' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isVerified() && isValidPrivateInfo(incoming()) && (
+          (isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['aiRequestsToday', 'updatedAt']) &&
+            incoming().uid == existing().uid &&
+            incoming().email == existing().email &&
+            incoming().role == existing().role &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time) ||
+          isAdmin()
+        );
+        allow delete: if false;
+      }
+    }
+
+    // ---- Books & Compact Page Subcollection ----
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid || existing().isPublic == true || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(bookId) && isVerified() && isValidBook(incoming()) &&
+        incoming().id == bookId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['id', 'ownerId', 'title', 'description', 'accentColor', 'isFavorite', 'isPublic', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'ownerId', 'title', 'description', 'accentColor', 'isFavorite', 'isPublic', 'pageCount', 'sourceCount', 'classroomTag', 'createdAt', 'updatedAt']) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(bookId) && isVerified() && isValidBook(incoming()) && (
+        (existing().ownerId == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'accentColor', 'isFavorite', 'isPublic', 'pageCount', 'sourceCount', 'classroomTag', 'updatedAt']) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time) ||
+        isAdmin()
+      );
+      allow delete: if isValidId(bookId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /pages/{pageId} {
+        allow get: if isValidId(bookId) && isValidId(pageId) && isSignedIn() && (
+          existing().ownerId == request.auth.uid || isParentBookOwner(bookId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow create: if isValidId(bookId) && isValidId(pageId) && isVerified() &&
+          isValidPageSummary(incoming()) &&
+          incoming().id == pageId &&
+          incoming().bookId == bookId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().keys().hasAll(['id', 'ownerId', 'bookId', 'noteId', 'title', 'excerpt', 'viewMode', 'wordCount', 'updatedAt']) &&
+          incoming().keys().hasOnly(['id', 'ownerId', 'bookId', 'noteId', 'title', 'excerpt', 'viewMode', 'wordCount', 'updatedAt']) &&
+          incoming().updatedAt == request.time &&
+          isParentBookOwner(bookId);
+        allow update: if isValidId(bookId) && isValidId(pageId) && isVerified() &&
+          isValidPageSummary(incoming()) && (
+            (existing().ownerId == request.auth.uid &&
+              isParentBookOwner(bookId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['noteId', 'title', 'excerpt', 'viewMode', 'wordCount', 'updatedAt']) &&
+              incoming().id == existing().id &&
+              incoming().ownerId == existing().ownerId &&
+              incoming().bookId == existing().bookId &&
+              incoming().updatedAt == request.time) ||
+            isAdmin()
+          );
+        allow delete: if isValidId(bookId) && isValidId(pageId) && isVerified() && (
+          existing().ownerId == request.auth.uid || isAdmin()
+        );
+      }
+    }
+
+    // ---- Grounded Sources Registry ----
+    match /sources/{sourceId} {
+      allow get: if isValidId(sourceId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(sourceId) && isVerified() && isValidSource(incoming()) &&
+        incoming().id == sourceId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['id', 'ownerId', 'bookId', 'title', 'kind', 'selected', 'wordCount', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'ownerId', 'bookId', 'title', 'kind', 'origin', 'selected', 'wordCount', 'updatedAt']) &&
+        incoming().updatedAt == request.time &&
+        isParentBookOwner(incoming().bookId);
+      allow update: if isValidId(sourceId) && isVerified() && isValidSource(incoming()) && (
+        (existing().ownerId == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'selected', 'wordCount', 'updatedAt']) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().bookId == existing().bookId &&
+          incoming().updatedAt == request.time) ||
+        isAdmin()
+      );
+      allow delete: if isValidId(sourceId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Study Logs (Pomodoro, Deep Work, Lecture) ----
+    match /studyLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(logId) && isVerified() && isValidStudyLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['id', 'ownerId', 'mode', 'durationMin', 'createdAt']) &&
+        incoming().keys().hasOnly(['id', 'ownerId', 'bookId', 'bookTitle', 'mode', 'durationMin', 'note', 'createdAt']) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Developer API Tokens (SHA-256 hash only) ----
+    match /apiTokens/{tokenId} {
+      allow get: if isValidId(tokenId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(tokenId) && isVerified() && isValidApiToken(incoming()) &&
+        incoming().id == tokenId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().revoked == false &&
+        incoming().keys().hasAll(['id', 'ownerId', 'label', 'prefix', 'tokenHash', 'scopes', 'revoked', 'createdAt']) &&
+        incoming().keys().hasOnly(['id', 'ownerId', 'label', 'prefix', 'tokenHash', 'scopes', 'revoked', 'createdAt']) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(tokenId) && isVerified() && isValidApiToken(incoming()) && (
+        (existing().ownerId == request.auth.uid &&
+          existing().revoked == false &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'label']) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().prefix == existing().prefix &&
+          incoming().tokenHash == existing().tokenHash &&
+          incoming().createdAt == existing().createdAt) ||
+        isAdmin()
+      );
+      allow delete: if isValidId(tokenId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Curated AI Training Corpus (Admin/Developer only) ----
+    match /aiDatasets/{sampleId} {
+      allow get: if isValidId(sampleId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(sampleId) && isAdmin() && isValidTrainingSample(incoming()) &&
+        incoming().id == sampleId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['id', 'ownerId', 'text', 'intent', 'domain', 'difficulty', 'createdAt']) &&
+        incoming().keys().hasOnly(['id', 'ownerId', 'text', 'intent', 'domain', 'difficulty', 'createdAt']) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(sampleId) && isAdmin();
+    }
+
+    // ---- Shared Notebooks & LMS Classroom Links ----
+    match /sharedNotebooks/{shareId} {
+      allow get: if isValidId(shareId) && isSignedIn() && (
+        existing().active == true || existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(shareId) && isVerified() && isValidSharedNotebook(incoming()) &&
+        incoming().id == shareId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['id', 'ownerId', 'bookId', 'title', 'shareCode', 'platform', 'active', 'createdAt']) &&
+        incoming().keys().hasOnly(['id', 'ownerId', 'bookId', 'title', 'description', 'shareCode', 'platform', 'active', 'createdAt']) &&
+        incoming().createdAt == request.time &&
+        isParentBookOwner(incoming().bookId);
+      allow update: if isValidId(shareId) && isVerified() && isValidSharedNotebook(incoming()) && (
+        (existing().ownerId == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['active', 'title', 'description', 'platform']) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().bookId == existing().bookId &&
+          incoming().shareCode == existing().shareCode &&
+          incoming().createdAt == existing().createdAt) ||
+        isAdmin()
+      );
+      allow delete: if isValidId(shareId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Real-Time Classroom Study Rooms ----
+    match /collabRooms/{roomId} {
+      allow get: if isValidId(roomId) && isSignedIn();
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(roomId) && isVerified() && isValidCollabRoom(incoming()) &&
+        incoming().id == roomId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().code == roomId &&
+        incoming().active == true &&
+        incoming().keys().hasAll(['id', 'ownerId', 'code', 'title', 'sharedNote', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'ownerId', 'code', 'title', 'sharedNote', 'active', 'timerEndMs', 'timerLabel', 'createdAt', 'updatedAt']) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(roomId) && isVerified() && isValidCollabRoom(incoming()) && (
+        (existing().active == true &&
+          isRoomMember(roomId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['sharedNote', 'timerEndMs', 'timerLabel', 'updatedAt']) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().code == existing().code &&
+          incoming().title == existing().title &&
+          incoming().active == existing().active &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time) ||
+        (existing().ownerId == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'sharedNote', 'active', 'timerEndMs', 'timerLabel', 'updatedAt']) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().code == existing().code &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time) ||
+        isAdmin()
+      );
+      allow delete: if isValidId(roomId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /members/{memberUid} {
+        allow get: if isValidId(roomId) && isValidId(memberUid) && (
+          isOwner(memberUid) || isRoomMember(roomId) || isAdmin()
+        );
+        allow list: if isValidId(roomId) && (isRoomMember(roomId) || isAdmin());
+        allow create: if isValidId(roomId) && isValidId(memberUid) && isVerified() &&
+          isOwner(memberUid) &&
+          isValidRoomMember(incoming()) &&
+          incoming().uid == memberUid &&
+          incoming().roomId == roomId &&
+          incoming().keys().hasAll(['uid', 'roomId', 'displayName', 'role', 'joinedAt']) &&
+          incoming().keys().hasOnly(['uid', 'roomId', 'displayName', 'role', 'joinedAt']) &&
+          incoming().joinedAt == request.time && (
+            (incoming().role == 'owner' &&
+              getAfter(/databases/$(database)/documents/collabRooms/$(roomId)).data.ownerId == request.auth.uid) ||
+            (incoming().role == 'member' && isRoomActive(roomId))
+          );
+        allow update: if false;
+        allow delete: if isValidId(roomId) && isValidId(memberUid) && isVerified() && (
+          isOwner(memberUid) || isRoomOwner(roomId) || isAdmin()
+        );
+      }
+
+      match /messages/{msgId} {
+        allow get, list: if isValidId(roomId) && isRoomMember(roomId);
+        allow create: if isValidId(roomId) && isValidId(msgId) && isVerified() &&
+          isRoomActive(roomId) &&
+          isRoomMember(roomId) &&
+          isValidRoomMessage(incoming()) &&
+          incoming().id == msgId &&
+          incoming().roomId == roomId &&
+          incoming().keys().hasAll(['id', 'roomId', 'authorId', 'authorName', 'text', 'createdAt']) &&
+          incoming().keys().hasOnly(['id', 'roomId', 'authorId', 'authorName', 'text', 'createdAt']) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(roomId) && isValidId(msgId) && isVerified() && (
+          existing().authorId == request.auth.uid || isRoomOwner(roomId) || isAdmin()
+        );
+      }
+
+      match /tasks/{taskId} {
+        allow get, list: if isValidId(roomId) && isRoomMember(roomId);
+        allow create: if isValidId(roomId) && isValidId(taskId) && isVerified() &&
+          isRoomActive(roomId) &&
+          isRoomMember(roomId) &&
+          isValidRoomTask(incoming()) &&
+          incoming().id == taskId &&
+          incoming().roomId == roomId &&
+          incoming().authorId == request.auth.uid &&
+          incoming().keys().hasAll(['id', 'roomId', 'text', 'done', 'authorId', 'authorName', 'createdAt']) &&
+          incoming().keys().hasOnly(['id', 'roomId', 'text', 'done', 'authorId', 'authorName', 'createdAt']) &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(roomId) && isValidId(taskId) && isVerified() &&
+          isValidRoomTask(incoming()) && (
+            (isRoomActive(roomId) &&
+              isRoomMember(roomId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['done']) &&
+              incoming().id == existing().id &&
+              incoming().roomId == existing().roomId &&
+              incoming().text == existing().text &&
+              incoming().authorId == existing().authorId &&
+              incoming().authorName == existing().authorName &&
+              incoming().createdAt == existing().createdAt) ||
+            isAdmin()
+          );
+        allow delete: if isValidId(roomId) && isValidId(taskId) && isVerified() && (
+          existing().authorId == request.auth.uid || isRoomOwner(roomId) || isAdmin()
+        );
+      }
+
+      match /resources/{resId} {
+        allow get, list: if isValidId(roomId) && isRoomMember(roomId);
+        allow create: if isValidId(roomId) && isValidId(resId) && isVerified() &&
+          isRoomActive(roomId) &&
+          isRoomMember(roomId) &&
+          isValidRoomResource(incoming()) &&
+          incoming().id == resId &&
+          incoming().roomId == roomId &&
+          incoming().keys().hasAll(['id', 'roomId', 'title', 'url', 'kind', 'authorId', 'authorName', 'createdAt']) &&
+          incoming().keys().hasOnly(['id', 'roomId', 'title', 'url', 'kind', 'authorId', 'authorName', 'createdAt']) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(roomId) && isValidId(resId) && isVerified() && (
+          existing().authorId == request.auth.uid || isRoomOwner(roomId) || isAdmin()
+        );
+      }
+
+      match /polls/{pollId} {
+        allow get, list: if isValidId(roomId) && isRoomMember(roomId);
+        allow create: if isValidId(roomId) && isValidId(pollId) && isVerified() &&
+          isRoomActive(roomId) &&
+          isRoomMember(roomId) &&
+          isValidRoomPoll(incoming()) &&
+          incoming().id == pollId &&
+          incoming().roomId == roomId &&
+          incoming().authorId == request.auth.uid &&
+          incoming().votes.size() == 0 &&
+          incoming().keys().hasAll(['id', 'roomId', 'question', 'options', 'votes', 'authorId', 'createdAt']) &&
+          incoming().keys().hasOnly(['id', 'roomId', 'question', 'options', 'votes', 'authorId', 'createdAt']) &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(roomId) && isValidId(pollId) && isVerified() &&
+          isRoomActive(roomId) &&
+          isRoomMember(roomId) &&
+          isValidRoomPoll(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['votes']) &&
+          incoming().votes.diff(existing().votes).affectedKeys().hasOnly([request.auth.uid]) &&
+          incoming().votes[request.auth.uid] is int &&
+          incoming().votes[request.auth.uid] >= 0 &&
+          incoming().votes[request.auth.uid] < existing().options.size();
+        allow delete: if isValidId(roomId) && isValidId(pollId) && isVerified() && (
+          existing().authorId == request.auth.uid || isRoomOwner(roomId) || isAdmin()
+        );
+      }
+    }
+    // Removed organization, team, billing, pricing, seat, and ledger collections
+    // intentionally fall through to Pillar 0 default-deny (`allow read, write: if false`).
+  }
+}

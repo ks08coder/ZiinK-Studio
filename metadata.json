@@ -1,0 +1,6 @@
+{
+  "name": "ZiinK Studio",
+  "description": "Canvas-first AI research workspace with infinite whiteboard, Notion-style block notes, per-user handwriting adaptation, and grounded study synthesis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

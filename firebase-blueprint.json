@@ -1,0 +1,599 @@
+{
+  "entities": {
+    "AdminRegistryEntry": {
+      "title": "AdminRegistryEntry",
+      "description": "Allowlist entry granting verified internal staff access to /dev and cross-org operations (console/admin-only writes).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Table 1: Individual human account. Never stores orgId, teamId, planTier, or isAdmin as source of truth.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "displayName", "status", "createdAt"]
+    },
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Non-PII public profile displayed in shared notebooks and headers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "avatarColor": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "planTier": { "type": "string", "enum": ["free", "pro", "edu"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "initials", "avatarColor", "planTier", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly isolated PII and role metadata readable only by the user or an admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "role": { "type": "string", "enum": ["user", "faculty", "admin"] },
+        "aiRequestsToday": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "BookRecord": {
+      "title": "BookRecord",
+      "description": "Synced book metadata stored in Firestore (compact to respect 1MB limit and free-tier write quotas).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "accentColor": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "isFavorite": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "pageCount": { "type": "number" },
+        "sourceCount": { "type": "number" },
+        "classroomTag": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "description", "accentColor", "isFavorite", "isPublic", "createdAt", "updatedAt"]
+    },
+    "PageSummary": {
+      "title": "PageSummary",
+      "description": "Compact synced page record under a Book subcollection (no raw base64 images).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "noteId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "excerpt": { "type": "string", "maxLength": 8000 },
+        "viewMode": { "type": "string", "enum": ["canvas", "notes", "hybrid"] },
+        "wordCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "bookId", "noteId", "title", "excerpt", "viewMode", "wordCount", "updatedAt"]
+    },
+    "SourceRecord": {
+      "title": "SourceRecord",
+      "description": "Metadata and compact digest for grounded study sources.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "kind": { "type": "string", "enum": ["pdf", "epub", "txt", "md", "docx", "pptx", "gdocs", "image", "paste", "url", "youtube", "audio", "video"] },
+        "origin": { "type": "string", "maxLength": 500 },
+        "selected": { "type": "boolean" },
+        "wordCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "bookId", "title", "kind", "selected", "wordCount", "updatedAt"]
+    },
+    "StudyLog": {
+      "title": "StudyLog",
+      "description": "Completed focus timer or study session entry for streaks and analytics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["pomodoro", "deep", "sprint", "review", "lecture", "custom"] },
+        "durationMin": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "mode", "durationMin", "createdAt"]
+    },
+    "ApiTokenRecord": {
+      "title": "ApiTokenRecord",
+      "description": "Developer API token metadata storing ONLY a SHA-256 hash and safe prefix (never plaintext tokens).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "prefix": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "tokenHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "scopes": { "type": "array", "description": "Bounded list of 1..8 token scope strings." },
+        "revoked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "label", "prefix", "tokenHash", "scopes", "revoked", "createdAt"]
+    },
+    "AiTrainingSampleRecord": {
+      "title": "AiTrainingSampleRecord",
+      "description": "Labeled example curated in the /dev portal for ZiinK Core v2 retraining.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 3, "maxLength": 1200 },
+        "intent": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "domain": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "difficulty": { "type": "string", "enum": ["beginner", "intermediate", "advanced"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "text", "intent", "domain", "difficulty", "createdAt"]
+    },
+    "SharedNotebook": {
+      "title": "SharedNotebook",
+      "description": "Shareable notebook/classroom link metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 400 },
+        "shareCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "platform": { "type": "string", "enum": ["web", "classroom", "canvas", "schoology"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "bookId", "title", "shareCode", "platform", "active", "createdAt"]
+    },
+    "CollabRoom": {
+      "title": "CollabRoom",
+      "description": "Real-time collaborative classroom study room keyed by room code.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sharedNote": { "type": "string", "maxLength": 16000 },
+        "active": { "type": "boolean" },
+        "timerEndMs": { "type": "number", "description": "Optional epoch ms countdown end (0..4102444800000) or null." },
+        "timerLabel": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "code", "title", "sharedNote", "active", "createdAt", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Chat message inside an active collaborative study room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "authorId", "authorName", "text", "createdAt"]
+    },
+    "RoomTask": {
+      "title": "RoomTask",
+      "description": "Shared checklist goal inside an active collaborative study room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "done": { "type": "boolean" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "text", "done", "authorId", "authorName", "createdAt"]
+    },
+    "RoomResource": {
+      "title": "RoomResource",
+      "description": "Shared web/video resource link inside an active collaborative study room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "url": { "type": "string", "minLength": 8, "maxLength": 500, "pattern": "^https?://[^\\s]+$" },
+        "kind": { "type": "string", "enum": ["link", "youtube"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "title", "url", "kind", "authorId", "authorName", "createdAt"]
+    },
+    "RoomPoll": {
+      "title": "RoomPoll",
+      "description": "Live single-vote poll inside an active collaborative study room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "question": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "options": { "type": "array", "description": "2..6 option strings (each <= 80 chars)." },
+        "votes": { "type": "object", "description": "Map of voter uid -> option index (max 200 entries)." },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "question", "options", "votes", "authorId", "createdAt"]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Verified participant membership record gating access to collabRoom notes, chat, tasks, resources, and polls (zero email PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["owner", "member"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "roomId", "displayName", "role", "joinedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Table 2: Multi-level organization/billing company container (server/admin writes only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "ownerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["district", "university", "school", "company", "cohort"] },
+        "airGapped": { "type": "boolean" },
+        "softLocked": { "type": "boolean" },
+        "activePlanVersion": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "ownerUserId", "kind", "airGapped", "softLocked", "createdAt", "updatedAt"]
+    },
+    "OrgPolicy": {
+      "title": "OrgPolicy",
+      "description": "Inheritable institutional AI & compliance policy record (server/admin writes only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scopePath": { "type": "string", "maxLength": 200 },
+        "allowWebSearch": { "type": "boolean" },
+        "allowCloudAi": { "type": "boolean" },
+        "strictSourcesDefault": { "type": "boolean" },
+        "dpdpConsentRequired": { "type": "boolean" },
+        "coppaMinorGuard": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orgId", "allowWebSearch", "allowCloudAi", "strictSourcesDefault", "updatedAt"]
+    },
+    "OrgRosterMember": {
+      "title": "OrgRosterMember",
+      "description": "Redacted institutional roster projection inside an org (member can read own record; server writes only).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["admin", "team_lead", "member"] },
+        "status": { "type": "string", "enum": ["active", "invited", "suspended", "removed"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orgId", "role", "status", "updatedAt"]
+    },
+    "OrgConsentRecord": {
+      "title": "OrgConsentRecord",
+      "description": "Minor/guardian DPDP or COPPA consent attestation scoped to an org (server writes only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "framework": { "type": "string", "enum": ["DPDP_2023_IN", "COPPA_US", "GDPR_EU"] },
+        "granted": { "type": "boolean" },
+        "recordedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orgId", "userId", "framework", "granted", "recordedAt"]
+    },
+    "OrgMembership": {
+      "title": "OrgMembership",
+      "description": "Table 3: Composite PK {orgId}_{userId}. Proves org membership and admin role.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgRole": { "type": "string", "enum": ["admin", "member"] },
+        "status": { "type": "string", "enum": ["active", "invited", "suspended"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "userId", "orgRole", "status", "joinedAt"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Table 4: Department inside one parent orgId. Unique (orgId, name).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "departmentCode": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orgId", "name", "departmentCode", "createdAt"]
+    },
+    "TeamMembership": {
+      "title": "TeamMembership",
+      "description": "Table 5: Composite PK {teamId}_{userId}. Copies orgId for fast security rule checks.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamRole": { "type": "string", "enum": ["lead", "member"] },
+        "status": { "type": "string", "enum": ["active", "removed"] }
+      },
+      "required": ["teamId", "userId", "orgId", "teamRole", "status"]
+    },
+    "OrgBillingAccount": {
+      "title": "OrgBillingAccount",
+      "description": "Table 6: PK orgId. Tracks mode (mock|live), planTier, seatCap, seatsAssigned, billingStatus, and aclVersion.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mode": { "type": "string", "enum": ["mock", "live"] },
+        "planTier": { "type": "string", "enum": ["solo_free", "org_starter", "org_pro", "enterprise"] },
+        "seatCap": { "type": "number" },
+        "seatsAssigned": { "type": "number" },
+        "billingStatus": { "type": "string", "enum": ["active", "past_due", "paused"] },
+        "aclVersion": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "mode", "planTier", "seatCap", "seatsAssigned", "billingStatus", "aclVersion", "updatedAt"]
+    },
+    "SeatAssignment": {
+      "title": "SeatAssignment",
+      "description": "Table 7: Unique (orgId, userId). Enforces ZK-ORG-CAP hard seat ceiling.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["allocated", "revoked"] },
+        "aiQuotaOverride": { "type": "number" }
+      },
+      "required": ["id", "orgId", "userId", "assignedBy", "status"]
+    },
+    "PricingCatalogEntry": {
+      "title": "PricingCatalogEntry",
+      "description": "Table 8: Public read-only plan catalog with zero customer orgIds or names.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string", "enum": ["solo_free", "org_starter", "org_pro", "enterprise"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "pricePerSeat": { "type": "number" },
+        "includedSeats": { "type": "number" },
+        "features": { "type": "array", "description": "Bounded list of 1..12 public feature strings." }
+      },
+      "required": ["planId", "name", "pricePerSeat", "includedSeats", "features"]
+    },
+    "RentPlanVersion": {
+      "title": "RentPlanVersion",
+      "description": "Immutable versioned institutional rent plan in integer INR paise (server/admin writes only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planCode": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "version": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "seatMonthlyPaise": { "type": "number" },
+        "gstRateBps": { "type": "number" },
+        "sacCode": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["draft", "published", "deprecated"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "planCode", "version", "currency", "seatMonthlyPaise", "gstRateBps", "status", "createdAt"]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Append-only integer INR-paise MOCK_LEDGER entry with idempotency key (server writes only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "ledgerMode": { "type": "string", "enum": ["MOCK_LEDGER"] },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "subtotalPaise": { "type": "number" },
+        "cgstPaise": { "type": "number" },
+        "sgstPaise": { "type": "number" },
+        "igstPaise": { "type": "number" },
+        "totalPaise": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orgId", "idempotencyKey", "ledgerMode", "currency", "subtotalPaise", "cgstPaise", "sgstPaise", "igstPaise", "totalPaise", "createdAt"]
+    },
+    "InvoiceSnapshot": {
+      "title": "InvoiceSnapshot",
+      "description": "Frozen immutable GST invoice snapshot in integer INR paise (server writes only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planVersionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "totalPaise": { "type": "number" },
+        "issuedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orgId", "planVersionId", "currency", "totalPaise", "issuedAt"]
+    },
+    "AuditEvent": {
+      "title": "AuditEvent",
+      "description": "Immutable redacted compliance & admin audit event (server writes only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 80 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "outcome": { "type": "string", "enum": ["allow", "deny", "info"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "action", "outcome", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "AdminRegistryEntry" },
+      "description": "Read-only admin allowlist (bootstrapped via verified email or Firebase Console)."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "UserAccount" },
+      "description": "Table 1: User account record strictly without orgId, teamId, planTier, or isAdmin."
+    },
+    "/users/{userId}/public/profile": {
+      "schema": { "$ref": "UserPublicProfile" },
+      "description": "Public non-PII display profile."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "UserPrivateInfo" },
+      "description": "Isolated PII email, role, and daily AI request counter."
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "BookRecord" },
+      "description": "User books synced to Firestore."
+    },
+    "/books/{bookId}/pages/{pageId}": {
+      "schema": { "$ref": "PageSummary" },
+      "description": "Compact synced page digests inside a book."
+    },
+    "/sources/{sourceId}": {
+      "schema": { "$ref": "SourceRecord" },
+      "description": "Grounded study source registry."
+    },
+    "/studyLogs/{logId}": {
+      "schema": { "$ref": "StudyLog" },
+      "description": "Pomodoro, deep work, and lecture focus logs."
+    },
+    "/apiTokens/{tokenId}": {
+      "schema": { "$ref": "ApiTokenRecord" },
+      "description": "SHA-256 hashed developer API keys and revocation state."
+    },
+    "/aiDatasets/{sampleId}": {
+      "schema": { "$ref": "AiTrainingSampleRecord" },
+      "description": "Curated labeled training corpus for ZiinK Core v2 (admin only)."
+    },
+    "/sharedNotebooks/{shareId}": {
+      "schema": { "$ref": "SharedNotebook" },
+      "description": "Active share links and LMS classroom assignments."
+    },
+    "/collabRooms/{roomId}": {
+      "schema": { "$ref": "CollabRoom" },
+      "description": "Real-time classroom study room with synced note and timer."
+    },
+    "/collabRooms/{roomId}/messages/{msgId}": {
+      "schema": { "$ref": "RoomMessage" },
+      "description": "Study room chat messages."
+    },
+    "/collabRooms/{roomId}/tasks/{taskId}": {
+      "schema": { "$ref": "RoomTask" },
+      "description": "Study room checklist goals."
+    },
+    "/collabRooms/{roomId}/resources/{resId}": {
+      "schema": { "$ref": "RoomResource" },
+      "description": "Study room shared links and videos."
+    },
+    "/collabRooms/{roomId}/polls/{pollId}": {
+      "schema": { "$ref": "RoomPoll" },
+      "description": "Study room live polls with per-UID votes map."
+    },
+    "/collabRooms/{roomId}/members/{memberUid}": {
+      "schema": { "$ref": "RoomMember" },
+      "description": "Master Gate membership subcollection restricting study room reads/writes to joined participants."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "Organization" },
+      "description": "Table 2: Organization/billing company container (server/admin writes only)."
+    },
+    "/organizations/{orgId}/policies/{policyId}": {
+      "schema": { "$ref": "OrgPolicy" },
+      "description": "Inheritable institutional policy records."
+    },
+    "/organizations/{orgId}/rosters/{memberUid}": {
+      "schema": { "$ref": "OrgRosterMember" },
+      "description": "Redacted org roster projection (self or Org Admin/staff read)."
+    },
+    "/organizations/{orgId}/consents/{consentId}": {
+      "schema": { "$ref": "OrgConsentRecord" },
+      "description": "DPDP/COPPA minor consent records."
+    },
+    "/org_memberships/{membershipId}": {
+      "schema": { "$ref": "OrgMembership" },
+      "description": "Table 3: Composite {orgId}_{userId} org memberships."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "Team" },
+      "description": "Table 4: Organization-owned teams/departments."
+    },
+    "/team_memberships/{membershipId}": {
+      "schema": { "$ref": "TeamMembership" },
+      "description": "Table 5: Composite {teamId}_{userId} team memberships."
+    },
+    "/org_billing_accounts/{orgId}": {
+      "schema": { "$ref": "OrgBillingAccount" },
+      "description": "Table 6: Org billing state, planTier, seatCap, seatsAssigned, and aclVersion."
+    },
+    "/seat_assignments/{seatId}": {
+      "schema": { "$ref": "SeatAssignment" },
+      "description": "Table 7: Unique (orgId, userId) seat allocations (ZK-ORG-CAP)."
+    },
+    "/pricing_catalog/{planId}": {
+      "schema": { "$ref": "PricingCatalogEntry" },
+      "description": "Table 8: Public read-only plan catalog with zero customer data."
+    },
+    "/rentPlans/{planId}": {
+      "schema": { "$ref": "RentPlanVersion" },
+      "description": "Immutable versioned institutional rent plans in integer INR paise."
+    },
+    "/ledgerEntries/{entryId}": {
+      "schema": { "$ref": "LedgerEntry" },
+      "description": "Append-only integer INR-paise MOCK_LEDGER entries."
+    },
+    "/invoiceSnapshots/{invoiceId}": {
+      "schema": { "$ref": "InvoiceSnapshot" },
+      "description": "Frozen GST invoice snapshots."
+    },
+    "/auditLogs/{eventId}": {
+      "schema": { "$ref": "AuditEvent" },
+      "description": "Immutable redacted governance audit log."
+    }
+  }
+}

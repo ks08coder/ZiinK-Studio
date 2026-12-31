@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="108" fill="#0F2937"/>
+  <!-- Sculpted Z with diagonal ink-nib slit (crisp favicon counterpart to ZiinK lockup) -->
+  <path d="M138 118H374V166L208 338H374V386H138V338L304 166H138Z" fill="#F7F4EE"/>
+  <!-- Subtle diagonal slit carving two sleek facets inside the Z stroke -->
+  <path d="M322 152L182 346L212 316Z" fill="#0F2937"/>
+  <!-- Brushed-gold brand accent bar -->
+  <rect x="220" y="418" width="72" height="16" rx="8" fill="#D4A857"/>
+</svg>

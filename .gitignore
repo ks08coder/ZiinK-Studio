@@ -1,0 +1,61 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Build outputs & generated server bundle
+dist/
+build/
+coverage/
+server.js
+
+# Environment files & local configs (never commit real keys)
+.env
+.env.*
+!.env.example
+firebase-applet-config.json
+!firebase-applet-config.example.json
+*.local
+
+# Keys, certificates & service accounts
+*.pem
+*.key
+*.p12
+*.pfx
+*service-account*.json
+*firebase-adminsdk*.json
+credentials*.json
+
+# Local databases & RAG / vector index dumps
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.dump
+*.faiss
+*rag-index*
+*vector-index*
+chroma_db/
+.chroma/
+
+# Firebase & tooling caches
+.firebase/
+.aistudio/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
