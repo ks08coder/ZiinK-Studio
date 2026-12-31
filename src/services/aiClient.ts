@@ -243,7 +243,7 @@ export function flattenSelectedSources(sources: Source[]): SerializedSourceChunk
 async function postJson<T>(
   url: string,
   body: unknown,
-  timeoutMs = 18_000,
+  timeoutMs = 60_000,
   signal?: AbortSignal,
   maxRetries = 1
 ): Promise<T> {
