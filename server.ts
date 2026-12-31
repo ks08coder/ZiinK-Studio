@@ -268,11 +268,12 @@ async function startServer() {
   });
   app.use(express.json({ limit: '25mb' }));
   app.use(apiTelemetryMiddleware);
-  app.use('/api/', createRateLimiter(180, 60_000));
-  app.use('/api/admin/', createRateLimiter(45, 60_000));
-  app.use('/api/dev/', createRateLimiter(45, 60_000));
-  app.use('/api/sources/', createRateLimiter(25, 60_000));
-  app.use('/api/ai/', createRateLimiter(45, 60_000));
+app.use('/api/health', (_req, _res, next) => next());
+app.use('/api/', createRateLimiter(600, 60_000));
+app.use('/api/admin/', createRateLimiter(120, 60_000));
+app.use('/api/dev/', createRateLimiter(120, 60_000));
+app.use('/api/sources/', createRateLimiter(90, 60_000));
+app.use('/api/ai/', createRateLimiter(180, 60_000));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
