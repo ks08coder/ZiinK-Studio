@@ -209,7 +209,7 @@ Ideas, bug reports, feature proposals, UX refinements, accessibility improvement
 
 ## License
 
-No `LICENSE` file has been added to this repository yet. Add a `LICENSE` file (for example, MIT) before accepting external redistribution.
+This project is licensed under the [MIT License](LICENSE) — Copyright (c) 2026 Kshitiz Sinha.
 
 ---
 
