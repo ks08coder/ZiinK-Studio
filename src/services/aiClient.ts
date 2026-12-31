@@ -245,7 +245,7 @@ async function postJson<T>(
   body: unknown,
   timeoutMs = 60_000,
   signal?: AbortSignal,
-  maxRetries = 1
+  maxRetries = 0
 ): Promise<T> {
   return executeWithResilience<T>(
     async (innerSignal) => {
@@ -255,7 +255,12 @@ async function postJson<T>(
         body: JSON.stringify(body),
         signal: innerSignal,
       });
-      const data = await res.json().catch(() => ({}));
+      const contentType = res.headers.get('content-type') || '';
+      const rawText = await res.text();
+      if (!contentType.includes('application/json')) {
+        throw new Error(`Expected JSON from ${url} (${res.status}), got ${contentType || 'non-JSON'}: ${rawText.slice(0, 120)}`);
+      }
+      const data = rawText ? JSON.parse(rawText) : {};
       if (!res.ok) {
         const msg = (data as { error?: string })?.error || `Request failed (${res.status})`;
         throw new Error(msg);
@@ -398,7 +403,7 @@ export async function callZinkChat(params: {
         allowWebSearch: Boolean(params.allowWebSearch),
         responseMode: params.responseMode,
       },
-      18_000,
+      45_000,
       params.signal
     );
   } catch (err) {
@@ -467,7 +472,7 @@ export async function callBlockAction(params: {
         noteContext: params.noteContext,
         sources: flattenSelectedSources(params.sources).map((s) => ({ ...s, text: sanitizeForFence(s.text) })),
       },
-      18_000,
+      45_000,
       params.signal
     );
   } catch (err) {
@@ -537,7 +542,10 @@ export async function callGenerateFlashcards(params: {
       noteContext: params.noteContext,
       sources: flattenSelectedSources(params.sources),
     });
-  } catch {
+  // } catch {
+  //   const deck = getZinkCoreV2().flashcards(flattenSelectedSources(params.sources), params.noteContext || '', params.count);
+  } catch (err) {
+    console.warn('[ZiinK AI] /api/ai/flashcards failed, using local fallback:', err);
     const deck = getZinkCoreV2().flashcards(flattenSelectedSources(params.sources), params.noteContext || '', params.count);
     return {
       title: deck.title,
@@ -813,7 +821,7 @@ export async function callZinkCoreAsk(params: {
         allowWebSearch: Boolean(params.allowWebSearch),
         responseMode: params.responseMode,
       },
-      18_000,
+      45_000,
       params.signal
     );
   } catch (err) {
@@ -877,7 +885,7 @@ export async function callZinkCoreFastChat(params: {
         allowWebSearch: Boolean(params.allowWebSearch),
         userMemory: params.userMemory,
       },
-      18_000,
+      45_000,
       params.signal
     );
   } catch (err) {
@@ -953,7 +961,7 @@ export async function callZinkCoreV2Ask(params: {
         allowWebSearch: Boolean(params.allowWebSearch),
         responseMode: params.responseMode,
       },
-      12_000,
+      35_000,
       params.signal
     );
   } catch (err) {
