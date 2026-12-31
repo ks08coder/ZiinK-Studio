@@ -4,6 +4,17 @@
 
 # ZiinK Studio
 
+> **Try it out live:** [https://ziink-studio.onrender.com](https://ziink-studio.onrender.com)
+>
+> There are **so many bugs** right now—and I am genuinely happy to entertain all of them. Hit something broken, weird, or half-baked? [Report it here](https://github.com/ks08coder/ZiinK-Studio/issues).
+
+Workspace and note-taking web app built with Node/Express, React, and TypeScript, featuring Block Notes, Flow Markdown, Smart Ink, document editing, and role-based access controls.
+
+## Reach Me
+
+- **Bugs & feedback:** [GitHub Issues](https://github.com/ks08coder/ZiinK-Studio/issues) (steps to reproduce, screenshots, or console logs are gold)
+- **Code:** [github.com/ks08coder/ZiinK-Studio](https://github.com/ks08coder/ZiinK-Studio)
+
 **Created by Kshitiz Sinha**
 
 ZiinK Studio is an offline-first, canvas-first AI research and study workspace built to replace juggling five separate apps for notes, infinite whiteboards, PDFs, flashcards, timers, and research synthesis.
