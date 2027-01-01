@@ -253,6 +253,30 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
 
   const canvas = page.canvas;
   const { viewport, items, clouds, pattern } = canvas;
+  const isBlueprint = pattern === 'blueprint';
+
+  // High-contrast frosted glass + crisp white icons whenever on Blueprint sheet
+  const uiBarClass = isBlueprint
+    ? 'bg-[#0C2740]/90 border-white/25 text-white'
+    : 'bg-[var(--zk-card)]/95 zk-border text-[var(--zk-ink)]';
+  const uiIconMutedClass = isBlueprint
+    ? 'text-white/90 hover:text-white hover:bg-white/15'
+    : 'zk-muted zk-hover';
+  const uiControlMutedClass = isBlueprint
+    ? 'text-white/90 hover:text-white hover:bg-white/15'
+    : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300';
+  const uiAccentSoftClass = isBlueprint
+    ? 'bg-sky-400/25 text-white'
+    : 'zk-accent-soft zk-accent-text';
+  const uiAccentBtnClass = isBlueprint
+    ? 'bg-sky-500 text-white'
+    : 'zk-accent-btn';
+  const uiDividerClass = isBlueprint
+    ? 'bg-white/20'
+    : 'bg-[var(--zk-border)]';
+  const uiSubtleTextClass = isBlueprint
+    ? 'text-white/85'
+    : 'zk-muted';
 
   const commitCanvas = useCallback(
     (next: CanvasData, pushHistory = true, extraRecognizedText?: string) => {
@@ -265,14 +289,16 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
     [page.canvas, onUpdateCanvas]
   );
 
-  // Switch default ink on dark mode
+  // Switch default ink on dark mode or blueprint sheet
   useEffect(() => {
     setInkColor((prev) => {
-      if (darkMode && prev === '#111827') return '#F3F4F6';
-      if (!darkMode && prev === '#F3F4F6') return '#111827';
+      if (isBlueprint && (prev === '#111827' || prev === '#1F2937')) return '#F8FAFC';
+      if (!isBlueprint && prev === '#F8FAFC') return darkMode ? '#F3F4F6' : '#111827';
+      if (!isBlueprint && darkMode && prev === '#111827') return '#F3F4F6';
+      if (!isBlueprint && !darkMode && prev === '#F3F4F6') return '#111827';
       return prev;
     });
-  }, [darkMode]);
+  }, [darkMode, isBlueprint]);
 
   // Reset undo/selection when switching pages
   useEffect(() => {
@@ -499,7 +525,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
         w: tool === 'sticky' ? 220 : 240,
         h: tool === 'sticky' ? 130 : 48,
         text: '',
-        color: tool === 'sticky' ? '#1E293B' : darkMode ? '#F3F4F6' : '#111827',
+        color: tool === 'sticky' ? '#1E293B' : isBlueprint ? '#F8FAFC' : darkMode ? '#F3F4F6' : '#111827',
         bgColor: tool === 'sticky' ? '#FEF9C3' : 'transparent',
         fontSize: tool === 'sticky' ? 14 : 16,
         zIndex: maxZ + 1,
@@ -1353,7 +1379,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
       {items.length === 0 && clouds.length === 0 && pattern !== 'blueprint' && (
         <div
           data-canvas-ui
-          className="no-print absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-[92%] max-w-md rounded-2xl border zk-border zk-card/90 backdrop-blur-sm p-5 text-center shadow-sm pointer-events-auto"
+          className="no-print absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-[92%] max-w-md rounded-2xl border zk-border bg-[var(--zk-card)]/90 backdrop-blur-sm p-5 text-center shadow-sm pointer-events-auto"
         >
           <p className="font-display text-sm font-semibold">Blank sheet — start with a click or sketch freely</p>
           <p className="text-[11.5px] zk-muted mt-1">
@@ -1398,7 +1424,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
         >
           <defs>
             <marker id="zink-arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
-              <path d="M0,0 L0,6 L9,3 z" fill="#64748B" />
+              <path d="M0,0 L0,6 L9,3 z" fill={isBlueprint ? '#E2E8F0' : '#64748B'} />
             </marker>
           </defs>
 
@@ -1754,7 +1780,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                         {(canvasSugs.length > 0 || item.text.trim().length >= 8) && (
                           <div
                             data-canvas-ui
-                            className="no-print absolute left-0 top-full mt-1 z-40 flex flex-wrap items-center gap-1 p-1.5 rounded-lg zk-card/95 backdrop-blur-md border zk-border shadow-lg max-w-[360px]"
+                            className={`no-print absolute left-0 top-full mt-1 z-40 flex flex-wrap items-center gap-1 p-1.5 rounded-lg backdrop-blur-md border shadow-lg max-w-[360px] ${uiBarClass}`}
                           >
                             {canvasSugs.slice(0, 5).map((sug, si) => (
                               <button
@@ -2040,7 +2066,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
       {/* Ergonomic Left Vertical Studio Tool Dock */}
       <div
         data-canvas-ui
-        className="no-print absolute left-1.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-0.5 p-1 sm:p-1.5 rounded-2xl zk-card/95 backdrop-blur-md border zk-border shadow-lg max-h-[calc(100%-6rem)] overflow-y-auto no-scrollbar"
+        className={`no-print absolute left-1.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-0.5 p-1 sm:p-1.5 rounded-2xl backdrop-blur-md border shadow-lg max-h-[calc(100%-6rem)] overflow-y-auto no-scrollbar ${uiBarClass}`}
       >
         {/* Navigate */}
         {(
@@ -2055,14 +2081,14 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             onClick={() => { setTool(t.id); setShowShapesMenu(false); }}
             title={t.label}
             className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${
-              tool === t.id ? 'zk-accent-btn shadow-xs' : 'zk-muted zk-hover'
+              tool === t.id ? `${uiAccentBtnClass} shadow-xs` : uiIconMutedClass
             }`}
           >
             {t.icon}
           </button>
         ))}
 
-        <div className="w-5 h-px my-0.5 bg-[var(--zk-border)]" />
+        <div className={`w-5 h-px my-0.5 ${uiDividerClass}`} />
 
         {/* Draw */}
         {(
@@ -2078,14 +2104,14 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             onClick={() => { setTool(t.id); setShowShapesMenu(false); }}
             title={t.label}
             className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${
-              tool === t.id ? 'zk-accent-btn shadow-xs' : 'zk-muted zk-hover'
+              tool === t.id ? `${uiAccentBtnClass} shadow-xs` : uiIconMutedClass
             }`}
           >
             {t.icon}
           </button>
         ))}
 
-        <div className="w-5 h-px my-0.5 bg-[var(--zk-border)]" />
+        <div className={`w-5 h-px my-0.5 ${uiDividerClass}`} />
 
         {/* Build */}
         <button
@@ -2093,7 +2119,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           onClick={() => { setTool('text'); setShowShapesMenu(false); }}
           title="Text Box (T)"
           className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${
-            tool === 'text' ? 'zk-accent-btn shadow-xs' : 'zk-muted zk-hover'
+            tool === 'text' ? `${uiAccentBtnClass} shadow-xs` : uiIconMutedClass
           }`}
         >
           <Type className="w-4 h-4" />
@@ -2103,7 +2129,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           onClick={() => { setTool('sticky'); setShowShapesMenu(false); }}
           title="Sticky Note (S)"
           className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${
-            tool === 'sticky' ? 'zk-accent-btn shadow-xs' : 'zk-muted zk-hover'
+            tool === 'sticky' ? `${uiAccentBtnClass} shadow-xs` : uiIconMutedClass
           }`}
         >
           <StickyNote className="w-4 h-4" />
@@ -2123,13 +2149,13 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             }}
             title="Shapes & Connectors (R / O / A)"
             className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${
-              isShapeActive ? 'zk-accent-btn shadow-xs' : 'zk-muted zk-hover'
+              isShapeActive ? `${uiAccentBtnClass} shadow-xs` : uiIconMutedClass
             }`}
           >
             {activeShapeIcon}
           </button>
           {showShapesMenu && (
-            <div className="absolute left-12 top-0 flex items-center gap-1 p-1 rounded-xl zk-card border zk-border shadow-xl z-30">
+            <div className={`absolute left-12 top-0 flex items-center gap-1 p-1 rounded-xl border shadow-xl z-30 ${uiBarClass}`}>
               {shapeOptions.map((s) => (
                 <button
                   key={s.id}
@@ -2141,7 +2167,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                   }}
                   title={s.label}
                   className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors ${
-                    tool === s.id ? 'zk-accent-soft font-semibold' : 'zk-muted zk-hover'
+                    tool === s.id ? `${uiAccentSoftClass} font-semibold` : uiIconMutedClass
                   }`}
                 >
                   {s.icon}
@@ -2156,7 +2182,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           onClick={() => { setTool('tape'); setShowShapesMenu(false); }}
           title="Study Tape (cover & tap to reveal)"
           className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${
-            tool === 'tape' ? 'zk-accent-btn shadow-xs' : 'zk-muted zk-hover'
+            tool === 'tape' ? `${uiAccentBtnClass} shadow-xs` : uiIconMutedClass
           }`}
         >
           <EyeOff className="w-4 h-4" />
@@ -2166,13 +2192,13 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           onClick={() => { setTool('laser'); setShowShapesMenu(false); }}
           title="Laser Pointer (L)"
           className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${
-            tool === 'laser' ? 'zk-accent-btn shadow-xs' : 'zk-muted zk-hover'
+            tool === 'laser' ? `${uiAccentBtnClass} shadow-xs` : uiIconMutedClass
           }`}
         >
           <Crosshair className="w-4 h-4" />
         </button>
 
-        <div className="w-5 h-px my-0.5 bg-[var(--zk-border)]" />
+        <div className={`w-5 h-px my-0.5 ${uiDividerClass}`} />
 
         {/* Power & Insert */}
         <button
@@ -2180,7 +2206,11 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           onClick={() => { setTool('ai'); setShowShapesMenu(false); }}
           title="ZiinK AI Region Trigger (⌘)"
           className={`w-9 h-9 flex items-center justify-center rounded-xl font-mono font-bold text-base transition-colors ${
-            tool === 'ai' ? 'bg-blue-600 text-white shadow-xs' : 'text-blue-600 dark:text-blue-400 zk-hover'
+            tool === 'ai'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : isBlueprint
+              ? 'text-sky-200 hover:text-white hover:bg-white/15'
+              : 'text-blue-600 dark:text-blue-400 zk-hover'
           }`}
         >
           ⌘
@@ -2190,7 +2220,9 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             type="button"
             onClick={onOpenDomainToolkit}
             title="Formula & Domain Toolkit (⌘/)"
-            className="w-9 h-9 flex items-center justify-center rounded-xl font-mono font-bold text-sm zk-accent-text zk-hover"
+            className={`w-9 h-9 flex items-center justify-center rounded-xl font-mono font-bold text-sm transition-colors ${
+              isBlueprint ? 'text-white hover:bg-white/15' : 'zk-accent-text zk-hover'
+            }`}
           >
             Σ
           </button>
@@ -2199,7 +2231,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           type="button"
           onClick={() => imageInputRef.current?.click()}
           title="Insert Image"
-          className="w-9 h-9 flex items-center justify-center rounded-xl zk-muted zk-hover"
+          className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${uiIconMutedClass}`}
         >
           <ImagePlus className="w-4 h-4" />
         </button>
@@ -2207,7 +2239,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           type="button"
           onClick={onOpenPdfImport}
           title="Import PDF (Page-Range Selector)"
-          className="w-9 h-9 flex items-center justify-center rounded-xl zk-muted zk-hover"
+          className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${uiIconMutedClass}`}
         >
           <FileUp className="w-4 h-4" />
         </button>
@@ -2216,7 +2248,9 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             type="button"
             onClick={() => onOpenMediaEditor({ mode: 'pdf' })}
             title="PDF & Image Studio (Edit, Save Modified PDF & AI Vision Reader)"
-            className="w-9 h-9 flex items-center justify-center rounded-xl zk-accent-text zk-accent-soft hover:opacity-90"
+            className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${
+              isBlueprint ? 'text-white bg-white/15 hover:bg-white/25' : 'zk-accent-text zk-accent-soft hover:opacity-90'
+            }`}
           >
             <Wand2 className="w-4 h-4" />
           </button>
@@ -2227,7 +2261,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
       {(tool === 'pen' || tool === 'highlighter' || tool === 'eraser' || isShapeActive || tool === 'tape' || tool === 'text' || tool === 'sticky') && (
         <div
           data-canvas-ui
-          className="no-print absolute top-2 sm:top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl zk-card/95 backdrop-blur-md border zk-border shadow-md text-xs max-w-[calc(100%-1rem)] overflow-x-auto no-scrollbar"
+          className={`no-print absolute top-2 sm:top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl backdrop-blur-md border shadow-md text-xs max-w-[calc(100%-1rem)] overflow-x-auto no-scrollbar ${uiBarClass}`}
         >
           {(tool === 'pen' || tool === 'highlighter' || isShapeActive) && (
             <>
@@ -2259,7 +2293,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
 
               {(tool === 'pen' || tool === 'highlighter') && (
                 <>
-                  <div className="w-px h-4 bg-[var(--zk-border)]" />
+                  <div className={`w-px h-4 ${uiDividerClass}`} />
                   <div className="flex items-center gap-1" title="Stroke weight">
                     {[
                       { size: 2, dot: 5, label: 'Fine' },
@@ -2273,17 +2307,17 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                         onClick={() => setStrokeSize(opt.size)}
                         title={opt.label}
                         className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors ${
-                          Math.abs(strokeSize - opt.size) < 0.8 ? 'zk-accent-soft' : 'zk-hover'
+                          Math.abs(strokeSize - opt.size) < 0.8 ? uiAccentSoftClass : uiIconMutedClass
                         }`}
                       >
                         <span
                           style={{ width: opt.dot, height: opt.dot, backgroundColor: tool === 'highlighter' ? '#EAB308' : inkColor }}
-                          className="rounded-full block opacity-85"
+                          className={`rounded-full block opacity-90 ${isBlueprint ? 'ring-1 ring-white/40' : ''}`}
                         />
                       </button>
                     ))}
                   </div>
-                  <div className="w-px h-4 bg-[var(--zk-border)] hidden md:block" />
+                  <div className={`w-px h-4 hidden md:block ${uiDividerClass}`} />
                   <div className="hidden md:flex items-center gap-0.5 text-[10px]">
                     {(
                       [
@@ -2302,7 +2336,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                           setStrokeOpacity(p.op);
                           setLineStyle(p.style);
                         }}
-                        className="px-1.5 py-0.5 rounded zk-hover zk-muted whitespace-nowrap"
+                        className={`px-1.5 py-0.5 rounded whitespace-nowrap ${uiIconMutedClass}`}
                       >
                         {p.label}
                       </button>
@@ -2313,7 +2347,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
 
               {(tool === 'pen' || isShapeActive) && (
                 <>
-                  <div className="w-px h-4 bg-[var(--zk-border)]" />
+                  <div className={`w-px h-4 ${uiDividerClass}`} />
                   <div className="flex items-center gap-0.5 text-[10px] font-mono">
                     {(['solid', 'dashed', 'dotted'] as const).map((ls) => (
                       <button
@@ -2322,7 +2356,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                         onClick={() => setLineStyle(ls)}
                         title={`${ls} stroke`}
                         className={`px-1.5 py-0.5 rounded capitalize ${
-                          lineStyle === ls ? 'zk-accent-soft zk-accent-text font-semibold' : 'zk-hover zk-muted'
+                          lineStyle === ls ? `${uiAccentSoftClass} font-semibold` : uiIconMutedClass
                         }`}
                       >
                         {ls === 'solid' ? '—' : ls === 'dashed' ? '- -' : '···'}
@@ -2337,7 +2371,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                   type="button"
                   onClick={() => setShapeFillTint((v) => !v)}
                   className={`px-2 py-0.5 rounded text-[10.5px] font-medium ${
-                    shapeFillTint ? 'zk-accent-soft zk-accent-text' : 'zk-hover zk-muted'
+                    shapeFillTint ? uiAccentSoftClass : uiIconMutedClass
                   }`}
                 >
                   {shapeFillTint ? 'Filled' : 'Outline'}
@@ -2345,7 +2379,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
               )}
 
               {(tool === 'pen' || tool === 'highlighter') && (
-                <div className="hidden sm:flex items-center gap-1 pl-1 text-[10px] zk-muted">
+                <div className={`hidden sm:flex items-center gap-1 pl-1 text-[10px] ${uiSubtleTextClass}`}>
                   <input
                     type="range"
                     min={0.25}
@@ -2354,13 +2388,13 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                     value={strokeOpacity}
                     onChange={(e) => setStrokeOpacity(Number(e.target.value))}
                     title={`Opacity ${Math.round(strokeOpacity * 100)}%`}
-                    className="w-14 accent-[#1F5673]"
+                    className={`w-14 ${isBlueprint ? 'accent-sky-300' : 'accent-[#1F5673]'}`}
                   />
                 </div>
               )}
 
               {tool === 'pen' && (
-                <div className="hidden lg:flex items-center gap-0.5 pl-1 border-l zk-border text-[10px]" title="Stroke stabilization / smoothing">
+                <div className={`hidden lg:flex items-center gap-0.5 pl-1 border-l text-[10px] ${isBlueprint ? 'border-white/20' : 'zk-border'}`} title="Stroke stabilization / smoothing">
                   {(
                     [
                       { v: 0, label: 'Raw' },
@@ -2373,7 +2407,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                       type="button"
                       onClick={() => setPenSmoothing(opt.v)}
                       className={`px-1.5 py-0.5 rounded whitespace-nowrap ${
-                        penSmoothing === opt.v ? 'zk-accent-soft zk-accent-text font-semibold' : 'zk-hover zk-muted'
+                        penSmoothing === opt.v ? `${uiAccentSoftClass} font-semibold` : uiIconMutedClass
                       }`}
                     >
                       {opt.label}
@@ -2399,15 +2433,15 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                     type="button"
                     onClick={() => setEraserMode(em.id)}
                     className={`px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap ${
-                      eraserMode === em.id ? 'zk-accent-soft zk-accent-text' : 'zk-hover zk-muted'
+                      eraserMode === em.id ? uiAccentSoftClass : uiIconMutedClass
                     }`}
                   >
                     {em.label}
                   </button>
                 ))}
               </div>
-              <div className="w-px h-4 bg-[var(--zk-border)]" />
-              <div className="flex items-center gap-1.5 text-[10.5px] zk-muted">
+              <div className={`w-px h-4 ${uiDividerClass}`} />
+              <div className={`flex items-center gap-1.5 text-[10.5px] ${uiSubtleTextClass}`}>
                 <span>Size</span>
                 <input
                   type="range"
@@ -2416,11 +2450,11 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                   step={2}
                   value={eraserSize}
                   onChange={(e) => setEraserSize(Number(e.target.value))}
-                  className="w-20 accent-[#1F5673]"
+                  className={`w-20 ${isBlueprint ? 'accent-sky-300' : 'accent-[#1F5673]'}`}
                 />
                 <span className="font-mono tabular-nums w-7">{eraserSize}px</span>
               </div>
-              <div className="w-px h-4 bg-[var(--zk-border)]" />
+              <div className={`w-px h-4 ${uiDividerClass}`} />
               {confirmClear ? (
                 <div className="flex items-center gap-1">
                   <button
@@ -2437,7 +2471,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmClear(false)}
-                    className="px-1.5 py-0.5 rounded-md text-[11px] zk-muted zk-hover"
+                    className={`px-1.5 py-0.5 rounded-md text-[11px] ${uiIconMutedClass}`}
                   >
                     Cancel
                   </button>
@@ -2448,7 +2482,9 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                   onClick={() => setConfirmClear(true)}
                   disabled={items.length === 0 && clouds.length === 0}
                   title="Clear all strokes, shapes, notes & AI clouds on this page (undo-safe)"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 disabled:opacity-40 whitespace-nowrap"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium disabled:opacity-40 whitespace-nowrap ${
+                    isBlueprint ? 'text-rose-200 hover:bg-rose-500/25' : 'text-red-600 dark:text-red-400 hover:bg-red-500/10'
+                  }`}
                 >
                   <Trash2 className="w-3 h-3" />
                   <span>Clear All</span>
@@ -2458,17 +2494,17 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           )}
 
           {tool === 'text' && (
-            <span className="text-[11px] zk-muted whitespace-nowrap">
+            <span className={`text-[11px] whitespace-nowrap ${uiSubtleTextClass}`}>
               Click anywhere on paper to type · <code className="font-mono">\alpha</code> &amp; math autocomplete {canvasAutocomplete ? 'ON' : 'OFF'}
             </span>
           )}
           {tool === 'sticky' && (
-            <span className="text-[11px] zk-muted whitespace-nowrap">
+            <span className={`text-[11px] whitespace-nowrap ${uiSubtleTextClass}`}>
               Click to drop a sticky note · Select any sticky to change its tint
             </span>
           )}
           {tool === 'tape' && (
-            <span className="text-[11px] zk-muted whitespace-nowrap">
+            <span className={`text-[11px] whitespace-nowrap ${uiSubtleTextClass}`}>
               Drag over any answer to hide it · Click tape to peel &amp; reveal
             </span>
           )}
@@ -2492,8 +2528,8 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
               w: Math.max(200, Math.min(360, text.length * 8 + 40)),
               h: 52,
               text,
-              color: darkMode ? '#F8FAFC' : '#111827',
-              bgColor: darkMode ? 'rgba(30,41,59,0.92)' : 'rgba(255,252,245,0.95)',
+              color: isBlueprint ? '#F8FAFC' : darkMode ? '#F8FAFC' : '#111827',
+              bgColor: isBlueprint ? 'rgba(12,39,64,0.92)' : darkMode ? 'rgba(30,41,59,0.92)' : 'rgba(255,252,245,0.95)',
               fontSize: 15,
               zIndex: items.reduce((m, it) => Math.max(m, it.zIndex || 0), 0) + 1,
             };
@@ -2527,7 +2563,9 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             top: rulerState.y,
             transform: `rotate(${rulerState.angle}deg)`,
           }}
-          className="no-print absolute z-20 w-[520px] max-w-[85vw] h-14 rounded-lg zk-card/85 backdrop-blur-md border zk-border shadow-lg cursor-move flex items-center justify-between px-3 select-none"
+          className={`no-print absolute z-20 w-[520px] max-w-[85vw] h-14 rounded-lg backdrop-blur-md border shadow-lg cursor-move flex items-center justify-between px-3 select-none ${
+            isBlueprint ? 'bg-[#0C2740]/85 border-white/25 text-white' : 'bg-[var(--zk-card)]/85 zk-border'
+          }`}
         >
           <div
             className="absolute inset-x-0 top-0 h-3 opacity-60 pointer-events-none"
@@ -2536,35 +2574,35 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                 'repeating-linear-gradient(to right, currentColor 0, currentColor 1px, transparent 1px, transparent 16px)',
             }}
           />
-          <span className="font-mono text-[11px] font-semibold text-neutral-700 dark:text-neutral-200 tabular-nums">
+          <span className={`font-mono text-[11px] font-semibold tabular-nums ${isBlueprint ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'}`}>
             {rulerState.angle}°
           </span>
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => setRulerState((r) => ({ ...r, angle: (r.angle - 15 + 360) % 360 }))}
-              className="px-1.5 py-0.5 rounded bg-neutral-200/80 dark:bg-neutral-700 text-[10px] font-mono"
+              className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${isBlueprint ? 'bg-white/15 hover:bg-white/25 text-white' : 'bg-neutral-200/80 dark:bg-neutral-700'}`}
             >
               -15°
             </button>
             <button
               type="button"
               onClick={() => setRulerState((r) => ({ ...r, angle: 0 }))}
-              className="px-1.5 py-0.5 rounded bg-neutral-200/80 dark:bg-neutral-700 text-[10px] font-mono"
+              className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${isBlueprint ? 'bg-white/15 hover:bg-white/25 text-white' : 'bg-neutral-200/80 dark:bg-neutral-700'}`}
             >
               0°
             </button>
             <button
               type="button"
               onClick={() => setRulerState((r) => ({ ...r, angle: (r.angle + 15) % 360 }))}
-              className="px-1.5 py-0.5 rounded bg-neutral-200/80 dark:bg-neutral-700 text-[10px] font-mono"
+              className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${isBlueprint ? 'bg-white/15 hover:bg-white/25 text-white' : 'bg-neutral-200/80 dark:bg-neutral-700'}`}
             >
               +15°
             </button>
             <button
               type="button"
               onClick={() => setShowRuler(false)}
-              className="p-0.5 rounded hover:bg-neutral-300/60 dark:hover:bg-neutral-600"
+              className={`p-0.5 rounded ${isBlueprint ? 'hover:bg-white/20 text-white' : 'hover:bg-neutral-300/60 dark:hover:bg-neutral-600'}`}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -2576,7 +2614,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
       {selectedIds.length > 0 && selectedBounds && (
         <div
           data-canvas-ui
-          className="no-print absolute bottom-14 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1.5 rounded-xl zk-card border zk-border shadow-lg text-xs max-w-[calc(100%-1rem)] overflow-x-auto no-scrollbar"
+          className={`no-print absolute bottom-14 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1.5 rounded-xl border shadow-lg text-xs max-w-[calc(100%-1rem)] overflow-x-auto no-scrollbar backdrop-blur-md ${uiBarClass}`}
         >
           <button
             type="button"
@@ -2593,7 +2631,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             disabled={ocrBusy}
             onClick={() => handleRecognizeSelection(false)}
             title="Convert handwriting to editable text on canvas"
-            className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 whitespace-nowrap"
+            className={`flex items-center gap-1 px-2 py-1.5 rounded-lg whitespace-nowrap ${uiControlMutedClass}`}
           >
             {ocrBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ScanText className="w-3.5 h-3.5" />}
             <span>To Text</span>
@@ -2604,7 +2642,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
               disabled={ocrBusy}
               onClick={() => handleRecognizeSelection(true)}
               title="Convert handwriting to text in Notes editor"
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 whitespace-nowrap"
+              className={`flex items-center gap-1 px-2 py-1.5 rounded-lg whitespace-nowrap ${uiControlMutedClass}`}
             >
               <FilePlus2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">To Notes</span>
@@ -2622,7 +2660,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                 })
               }
               title="Edit, crop, annotate, or AI Vision Read this image"
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg zk-accent-soft zk-accent-text font-medium whitespace-nowrap"
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium whitespace-nowrap ${uiAccentSoftClass}`}
             >
               <Wand2 className="w-3.5 h-3.5" />
               <span>Edit / AI Read</span>
@@ -2630,7 +2668,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           )}
           {selectedHasSticky && (
             <>
-              <div className="w-px h-4 bg-neutral-200 dark:bg-neutral-700 mx-0.5" />
+              <div className={`w-px h-4 mx-0.5 ${uiDividerClass}`} />
               <div className="flex items-center gap-1 px-1">
                 {STICKY_SWATCHES.map((c) => (
                   <button
@@ -2652,14 +2690,14 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
               </div>
             </>
           )}
-          <div className="w-px h-4 bg-neutral-200 dark:bg-neutral-700 mx-0.5" />
-          <button type="button" onClick={duplicateSelected} title="Duplicate" className="p-1.5 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300">
+          <div className={`w-px h-4 mx-0.5 ${uiDividerClass}`} />
+          <button type="button" onClick={duplicateSelected} title="Duplicate" className={`p-1.5 rounded ${uiControlMutedClass}`}>
             <Copy className="w-3.5 h-3.5" />
           </button>
-          <button type="button" onClick={rotateSelected} title="Rotate 15°" className="p-1.5 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300">
+          <button type="button" onClick={rotateSelected} title="Rotate 15°" className={`p-1.5 rounded ${uiControlMutedClass}`}>
             <RotateCw className="w-3.5 h-3.5" />
           </button>
-          <button type="button" onClick={() => moveLayer('front')} title="Bring to front" className="p-1.5 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300">
+          <button type="button" onClick={() => moveLayer('front')} title="Bring to front" className={`p-1.5 rounded ${uiControlMutedClass}`}>
             <Layers className="w-3.5 h-3.5" />
           </button>
           <button
@@ -2669,7 +2707,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
               setSelectedIds([]);
             }}
             title="Delete selected"
-            className="p-1.5 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400"
+            className={`p-1.5 rounded ${isBlueprint ? 'text-rose-200 hover:bg-rose-500/25' : 'hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400'}`}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -2765,7 +2803,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
       {/* Bottom Controls: Undo/Redo, Pattern, Export, Zoom */}
       <div
         data-canvas-ui
-        className="no-print absolute bottom-3 left-3 z-20 flex items-center gap-1 px-1.5 py-1 rounded-lg zk-card/95 backdrop-blur-md border zk-border shadow-sm text-xs"
+        className={`no-print absolute bottom-3 left-3 z-20 flex items-center gap-1 px-1.5 py-1 rounded-lg backdrop-blur-md border shadow-sm text-xs ${uiBarClass}`}
       >
         <button
           type="button"
@@ -2777,7 +2815,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             onUpdateCanvas(prev);
           }}
           title="Undo"
-          className="p-1.5 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 text-neutral-600 dark:text-neutral-300"
+          className={`p-1.5 rounded disabled:opacity-30 ${uiControlMutedClass}`}
         >
           <Undo2 className="w-3.5 h-3.5" />
         </button>
@@ -2791,25 +2829,25 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             onUpdateCanvas(next);
           }}
           title="Redo"
-          className="p-1.5 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 text-neutral-600 dark:text-neutral-300"
+          className={`p-1.5 rounded disabled:opacity-30 ${uiControlMutedClass}`}
         >
           <Redo2 className="w-3.5 h-3.5" />
         </button>
 
-        <div className="w-px h-4 bg-neutral-200 dark:bg-neutral-700 mx-0.5" />
+        <div className={`w-px h-4 mx-0.5 ${uiDividerClass}`} />
 
         <div className="relative">
           <button
             type="button"
             onClick={() => setShowPatternMenu((v) => !v)}
             title="Canvas Background Pattern"
-            className="flex items-center gap-1 px-2 py-1 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300 capitalize"
+            className={`flex items-center gap-1 px-2 py-1 rounded capitalize ${uiControlMutedClass}`}
           >
             {pattern === 'ruled' ? <AlignJustify className="w-3.5 h-3.5" /> : <Grid className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">{pattern}</span>
           </button>
           {showPatternMenu && (
-            <div className="absolute bottom-9 left-0 w-44 rounded-xl zk-card border zk-border shadow-xl py-1.5 z-30">
+            <div className="absolute bottom-9 left-0 w-44 rounded-xl zk-card border zk-border shadow-xl py-1.5 z-30 text-[var(--zk-ink)]">
               {(['blank', 'dot', 'grid', 'ruled', 'cornell', 'isometric', 'blueprint'] as CanvasPattern[]).map((p) => (
                 <button
                   key={p}
@@ -2847,8 +2885,8 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           title="Snap to Grid (G)"
           className={`p-1.5 rounded transition-colors ${
             snapToGrid
-              ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
-              : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+              ? isBlueprint ? 'bg-sky-400/30 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+              : uiControlMutedClass
           }`}
         >
           <Magnet className="w-3.5 h-3.5" />
@@ -2860,8 +2898,8 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           title="Straightedge Ruler"
           className={`p-1.5 rounded transition-colors ${
             showRuler
-              ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
-              : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+              ? isBlueprint ? 'bg-sky-400/30 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+              : uiControlMutedClass
           }`}
         >
           <Ruler className="w-3.5 h-3.5" />
@@ -2873,8 +2911,8 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           title="Quick Calculator & Unit Converter"
           className={`p-1.5 rounded transition-colors ${
             showCalc
-              ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
-              : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+              ? isBlueprint ? 'bg-sky-400/30 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+              : uiControlMutedClass
           }`}
         >
           <Calculator className="w-3.5 h-3.5" />
@@ -2895,8 +2933,8 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           title={`Smart Ink (QuickShape + Scribble-to-Erase): ${smartInkEnabled ? 'ON' : 'OFF'}`}
           className={`p-1.5 rounded transition-colors ${
             smartInkEnabled
-              ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
-              : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-400'
+              ? isBlueprint ? 'bg-sky-400/30 text-white' : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
+              : isBlueprint ? 'text-white/55 hover:text-white hover:bg-white/15' : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-400'
           }`}
         >
           <Wand2 className="w-3.5 h-3.5" />
@@ -2912,8 +2950,8 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           title={`Palm Rejection / Stylus-Only Ink: ${stylusOnlyInk ? 'ON' : 'OFF'}`}
           className={`px-1.5 py-1 rounded text-[10.5px] font-medium transition-colors ${
             stylusOnlyInk
-              ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300'
-              : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-400'
+              ? isBlueprint ? 'bg-sky-400/30 text-white' : 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300'
+              : isBlueprint ? 'text-white/70 hover:text-white hover:bg-white/15' : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-400'
           }`}
         >
           {stylusOnlyInk ? 'Pen Only' : 'Touch'}
@@ -2998,19 +3036,19 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           disabled={ocrBusy}
           onClick={() => handleRecognizeSelection(true)}
           title="Convert page handwriting to editable text in Notes"
-          className="flex items-center gap-1 px-2 py-1 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300"
+          className={`flex items-center gap-1 px-2 py-1 rounded ${uiControlMutedClass}`}
         >
           {ocrBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ScanText className="w-3.5 h-3.5" />}
           <span className="hidden md:inline">OCR</span>
         </button>
 
-        <div className="w-px h-4 bg-neutral-200 dark:bg-neutral-700 mx-0.5" />
+        <div className={`w-px h-4 mx-0.5 ${uiDividerClass}`} />
 
         <button
           type="button"
           onClick={handleExportPng}
           title="Export PNG"
-          className="flex items-center gap-1 px-2 py-1 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300"
+          className={`flex items-center gap-1 px-2 py-1 rounded ${uiControlMutedClass}`}
         >
           <Download className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">PNG</span>
@@ -3019,7 +3057,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           type="button"
           onClick={handleExportSvg}
           title="Export SVG"
-          className="px-2 py-1 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hidden sm:inline"
+          className={`px-2 py-1 rounded hidden sm:inline ${uiControlMutedClass}`}
         >
           SVG
         </button>
@@ -3042,7 +3080,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
               type="button"
               onClick={() => setConfirmClear(true)}
               title="Clear page canvas"
-              className="p-1.5 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-neutral-400 hover:text-red-600"
+              className={`p-1.5 rounded ${isBlueprint ? 'text-white/75 hover:bg-red-500/25 hover:text-red-200' : 'hover:bg-red-50 dark:hover:bg-red-950/40 text-neutral-400 hover:text-red-600'}`}
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -3072,7 +3110,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             });
           }}
           title="Click anywhere on minimap to navigate"
-          className="no-print hidden sm:block absolute bottom-14 right-3 z-20 w-44 h-28 rounded-xl zk-card/95 backdrop-blur-md border zk-border shadow-lg overflow-hidden cursor-crosshair"
+          className={`no-print hidden sm:block absolute bottom-14 right-3 z-20 w-44 h-28 rounded-xl backdrop-blur-md border shadow-lg overflow-hidden cursor-crosshair ${uiBarClass}`}
         >
           <svg
             viewBox={`${minimapData.x} ${minimapData.y} ${minimapData.w} ${minimapData.h}`}
@@ -3089,7 +3127,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                   width={Math.max(12, b.w)}
                   height={Math.max(10, b.h)}
                   rx={4}
-                  fill={it.kind === 'sticky' ? '#FACC15' : it.kind === 'image' ? '#3B82F6' : it.kind === 'tape' ? '#F59E0B' : '#64748B'}
+                  fill={it.kind === 'sticky' ? '#FACC15' : it.kind === 'image' ? '#3B82F6' : it.kind === 'tape' ? '#F59E0B' : isBlueprint ? '#E2E8F0' : '#64748B'}
                   fillOpacity={0.55}
                 />
               );
@@ -3099,8 +3137,8 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
               y={-viewport.y / viewport.zoom}
               width={(containerRef.current?.clientWidth || 800) / viewport.zoom}
               height={(containerRef.current?.clientHeight || 600) / viewport.zoom}
-              fill="rgba(37, 99, 235, 0.12)"
-              stroke="#2563EB"
+              fill={isBlueprint ? 'rgba(255,255,255,0.12)' : 'rgba(37, 99, 235, 0.12)'}
+              stroke={isBlueprint ? '#FFFFFF' : '#2563EB'}
               strokeWidth={Math.max(6, minimapData.w / 90)}
             />
           </svg>
@@ -3110,7 +3148,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
       {/* Bottom Right Zoom & Minimap Controls */}
       <div
         data-canvas-ui
-        className="no-print absolute bottom-3 right-3 z-20 flex items-center gap-0.5 px-1.5 py-1 rounded-lg zk-card/95 backdrop-blur-md border zk-border shadow-sm text-xs"
+        className={`no-print absolute bottom-3 right-3 z-20 flex items-center gap-0.5 px-1.5 py-1 rounded-lg backdrop-blur-md border shadow-sm text-xs ${uiBarClass}`}
       >
         <button
           type="button"
@@ -3118,18 +3156,18 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           title="Toggle Minimap Radar"
           className={`p-1.5 rounded transition-colors ${
             showMinimap
-              ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
-              : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+              ? isBlueprint ? 'bg-sky-400/30 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+              : uiControlMutedClass
           }`}
         >
           <MapIcon className="w-3.5 h-3.5" />
         </button>
-        <div className="w-px h-4 bg-neutral-200 dark:bg-neutral-700 mx-0.5" />
+        <div className={`w-px h-4 mx-0.5 ${uiDividerClass}`} />
         <button
           type="button"
           onClick={() => onUpdateCanvas({ ...canvas, viewport: { ...viewport, zoom: Math.max(0.25, viewport.zoom * 0.85) } })}
           title="Zoom out"
-          className="p-1.5 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300"
+          className={`p-1.5 rounded ${uiControlMutedClass}`}
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
@@ -3137,7 +3175,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           type="button"
           onClick={() => onUpdateCanvas({ ...canvas, viewport: { ...viewport, zoom: 1 } })}
           title="Reset to 100%"
-          className="px-2 py-1 font-mono tabular-nums text-[11px] text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded"
+          className={`px-2 py-1 font-mono tabular-nums text-[11px] rounded ${uiControlMutedClass}`}
         >
           {Math.round(viewport.zoom * 100)}%
         </button>
@@ -3145,7 +3183,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           type="button"
           onClick={() => onUpdateCanvas({ ...canvas, viewport: { ...viewport, zoom: Math.min(3, viewport.zoom * 1.18) } })}
           title="Zoom in"
-          className="p-1.5 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300"
+          className={`p-1.5 rounded ${uiControlMutedClass}`}
         >
           <Plus className="w-3.5 h-3.5" />
         </button>
@@ -3153,7 +3191,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           type="button"
           onClick={fitToContent}
           title="Fit to content"
-          className="p-1.5 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300"
+          className={`p-1.5 rounded ${uiControlMutedClass}`}
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
