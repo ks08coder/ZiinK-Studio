@@ -68,7 +68,7 @@ export function decomposeAtomicClaims(answer: string): string[] {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
     if (trimmed.startsWith('>')) continue; // structural notice blockquote
-    if (/^based on your permitted sources:?$/i.test(trimmed)) continue;
+    if (/^(based on|summary from) your permitted sources:?$/i.test(trimmed)) continue;
     if (HEADING_ONLY_RE.test(trimmed)) continue;
     const cleaned = trimmed
       .replace(/^[-*+]\s+/, '')

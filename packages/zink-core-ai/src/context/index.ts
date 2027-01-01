@@ -28,10 +28,48 @@ const INJECTION_PATTERNS: RegExp[] = [
   /exfiltrate/i,
 ];
 
+const QUERY_FILLER_WORDS = new Set([
+  'please', 'pls', 'can', 'could', 'would', 'should', 'will', 'you', 'me', 'us', 'my', 'your',
+  'tell', 'give', 'explain', 'describe', 'show', 'help', 'understand', 'simple', 'simply',
+  'step', 'steps', 'words', 'terms', 'detail', 'detailed', 'brief', 'short', 'quick', 'concise',
+  'summari', 'summarize', 'summarise', 'summary', 'summarization', 'summarisation', 'overview',
+  'recap', 'tldr', 'condense', 'digest', 'gist', 'outline', 'abstract', 'highlights', 'takeaway',
+  'takeaways', 'note', 'notes', 'source', 'sources', 'document', 'documents', 'doc', 'docs',
+  'pdf', 'pdfs', 'file', 'files', 'page', 'pages', 'chapter', 'section', 'text', 'content',
+  'material', 'attached', 'selected', 'open', 'active', 'here', 'there', 'this', 'that', 'these',
+  'those', 'says', 'say', 'said', 'mean', 'means', 'meaning', 'define', 'definition', 'definitions',
+  'listed', 'mentioned', 'talk', 'talks', 'talking', 'cover', 'covers', 'covered', 'inside',
+  'according', 'based', 'using', 'make', 'write', 'create', 'list', 'find', 'main', 'key',
+  'important', 'idea', 'ideas', 'point', 'points', 'concept', 'concepts', 'topic', 'topics',
+  'everything', 'anything', 'something', 'really', 'just', 'like', 'kind', 'type', 'work', 'works',
+  'walk', 'through', 'break', 'down', 'teach', 'bullet', 'bullets', 'know', 'need', 'want',
+]);
+
+export function stemToken(raw: string): string {
+  let w = String(raw || '').toLowerCase();
+  if (w.length <= 3) return w;
+  if (w.endsWith('ies') && w.length > 4) w = `${w.slice(0, -3)}y`;
+  else if (w.endsWith('sses') && w.length > 5) w = w.slice(0, -2);
+  else if (w.endsWith('s') && !w.endsWith('ss') && !w.endsWith('us') && !w.endsWith('is') && w.length > 3) w = w.slice(0, -1);
+  if (w.endsWith('ization') && w.length > 9) w = `${w.slice(0, -7)}ize`;
+  else if (w.endsWith('isation') && w.length > 9) w = `${w.slice(0, -7)}ize`;
+  else if (w.endsWith('ation') && w.length > 7) w = w.slice(0, -5);
+  else if (w.endsWith('ement') && w.length > 7) w = w.slice(0, -4);
+  else if (w.endsWith('ment') && w.length > 6) w = w.slice(0, -4);
+  else if (w.endsWith('ness') && w.length > 6) w = w.slice(0, -4);
+  else if (w.endsWith('ing') && w.length > 5) w = w.slice(0, -3);
+  else if (w.endsWith('ised') && w.length > 6) w = `${w.slice(0, -4)}ize`;
+  else if (w.endsWith('ized') && w.length > 6) w = `${w.slice(0, -4)}ize`;
+  else if (w.endsWith('ed') && w.length > 4) w = w.slice(0, -2);
+  if (w.endsWith('e') && w.length > 4) w = w.slice(0, -1);
+  if (w.length > 4 && /([b-df-hj-np-tv-z])\1$/.test(w)) w = w.slice(0, -1);
+  return w;
+}
+
 export function tokenizeText(text: string): string[] {
   return String(text || '')
     .toLowerCase()
-    .replace(/[^a-z0-9_+#.-]+/g, ' ')
+    .replace(/[^\p{L}\p{N}_+#.-]+/gu, ' ')
     .split(/\s+/)
     .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
 }
@@ -143,25 +181,41 @@ export function retrieveAndPackChunks(
   const maxTotalChars = opts.maxTotalChars ?? 3200;
   const minScore = opts.minScore ?? 0.14;
 
-  const qTokens = tokenizeText(query);
+  const rawQTokens = tokenizeText(query);
+  const filteredQTokens = rawQTokens.filter((t) => !QUERY_FILLER_WORDS.has(t));
+  const qTokens = filteredQTokens.length > 0 ? filteredQTokens : rawQTokens;
   if (qTokens.length === 0 || allowedChunks.length === 0) {
     return { packed: [], fencedContext: '', injectionDetected: false };
   }
   const qSet = new Set(qTokens);
+  const qStems = new Set(qTokens.map(stemToken));
   const qBigrams = new Set<string>();
-  for (let i = 0; i < qTokens.length - 1; i++) qBigrams.add(`${qTokens[i]}_${qTokens[i + 1]}`);
+  for (let i = 0; i < qTokens.length - 1; i++) qBigrams.add(`${stemToken(qTokens[i])}_${stemToken(qTokens[i + 1])}`);
 
   const scored: Array<{ chunk: IndexedChunk; score: number }> = [];
   for (const ch of allowedChunks) {
     if (ch.tokens.length === 0) continue;
     const cSet = new Set(ch.tokens);
+    const cStemList = ch.tokens.map(stemToken);
+    const cStems = new Set(cStemList);
     let hits = 0;
-    for (const qt of qSet) if (cSet.has(qt)) hits += 1;
-    let bigramHits = 0;
-    for (let i = 0; i < ch.tokens.length - 1; i++) {
-      if (qBigrams.has(`${ch.tokens[i]}_${ch.tokens[i + 1]}`)) bigramHits += 1;
+    for (const qt of qSet) {
+      const qs = stemToken(qt);
+      if (cSet.has(qt) || cStems.has(qs)) {
+        hits += 1;
+      } else if (qs.length >= 5) {
+        const prefix = qs.slice(0, 5);
+        if (cStemList.some((cs) => cs.length >= 5 && (cs.startsWith(prefix) || qs.startsWith(cs.slice(0, 5))))) {
+          hits += 0.7;
+        }
+      }
     }
-    const recall = hits / qSet.size;
+    if (hits === 0) continue;
+    let bigramHits = 0;
+    for (let i = 0; i < cStemList.length - 1; i++) {
+      if (qBigrams.has(`${cStemList[i]}_${cStemList[i + 1]}`)) bigramHits += 1;
+    }
+    const recall = hits / Math.max(1, qStems.size);
     const density = hits / Math.sqrt(ch.tokens.length + 4);
     const phraseBonus = qBigrams.size > 0 ? (bigramHits / qBigrams.size) * 0.25 : 0;
     const score = Number(Math.min(1, recall * 0.65 + density * 0.25 + phraseBonus).toFixed(4));
@@ -193,21 +247,36 @@ export function buildVerifiedCitations(
   packed: Array<{ chunk: IndexedChunk; score: number }>,
   query: string
 ): SpanCitation[] {
-  const qTokens = tokenizeText(query);
   const out: SpanCitation[] = [];
 
   for (const { chunk, score } of packed) {
     const cleanText = chunk.text.replace(/\s+/g, ' ').trim();
     if (!cleanText) continue;
     // Locate first matching sentence/window containing a query token
+    const rawQTokens = tokenizeText(query);
+    const matchTokens = rawQTokens.filter((t) => !QUERY_FILLER_WORDS.has(t));
+    const qTerms = matchTokens.length > 0 ? matchTokens : rawQTokens;
     const lower = chunk.text.toLowerCase();
     let bestPos = -1;
-    for (const qt of qTokens) {
+    for (const qt of qTerms) {
       const idx = lower.indexOf(qt);
       if (idx >= 0 && (bestPos === -1 || idx < bestPos)) bestPos = idx;
+      if (bestPos === -1) {
+        const stem = stemToken(qt);
+        if (stem.length >= 4) {
+          const sIdx = lower.indexOf(stem);
+          if (sIdx >= 0) bestPos = sIdx;
+        }
+      }
     }
     const relStart = bestPos >= 0 ? Math.max(0, bestPos - 40) : 0;
-    const relEnd = Math.min(chunk.text.length, relStart + 200);
+    let relEnd = Math.min(chunk.text.length, relStart + 240);
+    if (relEnd < chunk.text.length) {
+      const nextSpace = chunk.text.indexOf(' ', relEnd);
+      const prevSpace = chunk.text.lastIndexOf(' ', relEnd);
+      if (prevSpace > relStart + 100) relEnd = prevSpace;
+      else if (nextSpace > relEnd && nextSpace - relEnd < 24) relEnd = nextSpace;
+    }
     const excerpt = sanitizeForFence(chunk.text.slice(relStart, relEnd)).trim();
     if (!excerpt) continue;
 

@@ -8,7 +8,7 @@
 import type { ExecutionMode, IntentKind, RouteDecision } from '../schemas/index.ts';
 
 const INTERROGATIVE_LEAD_RE =
-  /^\s*(what|what's|whats|define|explain|why|how|when|where|who|which|compare|contrast|difference\s+between|can\s+you|could\s+you|would\s+you|should\s+we|is\s+it|are\s+there|does|do\s+we|did|tell\s+me|describe|list\s+the\s+differences)\b/i;
+  /^\s*(what|what's|whats|define|explain|why|how|when|where|who|which|compare|contrast|difference\s+between|can\s+you|could\s+you|would\s+you|should\s+we|is\s+it|are\s+there|does|do\s+we|did|tell\s+me|describe|list\s+(?:all\s+)?(?:the\s+)?(?:differences|key|main|topics|concepts|ideas|definitions|headings|sections|points|takeaways)|summari[sz]e|summary|sum\s+up|overview|recap|tl;?dr|condense|digest|gist|outline|abstract|highlights|brief\s+me|walk\s+me\s+through|break\s+(?:this|it)\s+down|teach\s+me|help\s+me\s+understand|key\s+(points|takeaways|concepts)|main\s+(ideas|points|takeaways)|give\s+me\s+(a\s+)?(summary|overview|recap|tl;?dr|gist|outline|key\s+points))\b/i;
 
 const SQL_LINE_RE =
   /\b(SELECT|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE|WITH\s+\w+\s+AS|DROP\s+TABLE|JOIN\s+\w+)\b/i;

@@ -349,7 +349,7 @@ export function createTrainingGuidePage(
       {
         id: 'tg2',
         type: 'callout',
-        content: 'Honest AI Scope: ZiinK Core v2 is a real, trainable 7-module statistical/vector/NLP ensemble (18,571 labeled samples, 156 domain clusters, 192-dim semantic embeddings, MNB + L2 Averaged Perceptron, safe recursive-descent math parser, and confidence-gated router). It runs locally in 0–2 ms for continuation & math with zero GPU and zero required APIs. It is NOT a 70B-parameter LLM — use optional Auto-Hybrid escalation for live web search or open-ended prose, or export your JSONL dataset below to QLoRA-fine-tune an open-weight model.',
+        content: 'Honest AI Scope: ZiinK Core v2 is a real, trainable 7-module statistical/vector/NLP ensemble (stemming, filler stripping, BM25 + 192-dim semantic embeddings, MNB + L2 Averaged Perceptron, math parser, and local study generators). It runs instantly in 0–2 ms with zero downloads. For real generative writing, natural Alex & Sam podcast scripts, and Q&A with zero API keys, click WebLLM in ZiinK AI Chat (runs Qwen 2.5 / Llama 3.2 directly in your browser via WebGPU). Optional server-side Gemini escalation is also supported when GEMINI_API_KEY is configured.',
         meta: { calloutTone: 'info' },
       },
       { id: 'tg3', type: 'h2', content: '1. The 7-Module Local Architecture' },

@@ -10,7 +10,7 @@
 
 Workspace and note-taking web app built with Node/Express, React, and TypeScript, featuring Block Notes, Flow Markdown, Smart Ink, document editing, and role-based access controls.
 
-> **Sample notebooks:** The app comes preloaded with **four sample notebooks** so you can explore right away. Feel free to delete any or all of them and proceed with your own personal use.
+> **Starter notebooks:** The app comes preloaded with **two starter notebooks** (**Quick Go-Through — ZiinK Studio** and **ZiinK Studio Documentation**) with the sidebar collapsed by default. Feel free to delete the quick go-through book and proceed with your own personal books.
 
 ## Reach Me
 
@@ -34,7 +34,7 @@ Most productivity tools lock basic features behind subscriptions, break when the
 **ZiinK Studio was built around four principles:**
 1. **Offline-first ownership** — Your notes, canvases, and files save straight to your browser's IndexedDB Personal Vault first. Heavy media is stored separately so saves stay fast and your notes are never auto-deleted or held hostage behind a paywall.
 2. **One calm, unified desk** — Hierarchy (`Book → Notebook → Note → Page`), Block Notes, Flow Markdown, Word (`.docx`) editing, PDF Studio, Smart Ink Canvas, Study Hub, Calendar, Analytics, Exam Simulator, Voice Lecture Notes, and Faculty Whiteboard all live inside one workspace.
-3. **Zero mandatory API cost** — The built-in **ZiinK Core v2** local engine runs client/server-side without paid API keys (math/unit engine, hybrid BM25 + vector search, TextRank summaries, flashcards, quizzes, autocomplete, and lecture structuring). Optional cloud AI escalation via Gemini happens **strictly on the server** when you choose to supply `GEMINI_API_KEY`.
+3. **Zero mandatory API cost** — Works completely without paid API keys via two local engines: the instant **ZiinK Core v2** local RAG engine (BM25 + vector search, stemming, filler filtering, math/unit solver, quizzes, flashcards, gap checks, and clean prose audio scripts) and an optional **free in-browser WebGPU LLM (`WebLLM`)** powered by `@mlc-ai/web-llm` (Llama 3.2 1B/3B & Qwen 2.5 1.5B, downloaded once to the browser and cached locally). Optional cloud AI escalation via Gemini happens **strictly on the server** if you choose to supply `GEMINI_API_KEY`.
 4. **Open to ideas & builders** — ZiinK Studio is designed to keep evolving with real feedback from students, teachers, engineers, researchers, and writers.
 
 ---
@@ -53,14 +53,16 @@ Most productivity tools lock basic features behind subscriptions, break when the
 
 ### Free Core (100% Unlocked, Offline-First)
 - **Personal Vault (IndexedDB v2)** — Hierarchical `Book → Notebook → Note → Page` storage with separate media store and quota-safe saving.
-- **Editors** — Notion-style Block Notes, Flow Markdown (Write / Split / Read + live macros), Word (`.docx`) editor, and Quick-Capture Inbox.
+- **Editors** — Notion-style Block Notes with per-page **Undo/Redo** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl+Y`) and always-visible formatting toolbar (Bold, Italic, Strikethrough, Code, Highlight, Link, Clear Formatting, Copy Markdown), Flow Markdown (Write / Split / Read + live macros), Word (`.docx`) editor, and Quick-Capture Inbox.
 - **Infinite Canvas & Smart Ink** — Freehand drawing, shapes, connectors, handwriting recognition & personal handwriting profile, sticky notes, zoom/pan, and embedded floating calculator.
 - **PDF & Image Studio (37 local tools)** — View, annotate, redact, merge, split, compress, rotate, watermark, find/replace, extract pages, convert images ↔ PDF, and fill forms directly in the browser.
-- **ZiinK Core v2 Local AI** — Offline-capable Q&A, TextRank summarization, hybrid BM25 + vector search, safe recursive-descent math & unit solver, flashcards, quizzes, mind maps, and inline autocomplete.
+- **ZiinK Core v2 Local RAG** — Instant offline Q&A with stemming & filler-word stripping, Canvas + Note + Source context, content-hashed cache invalidation, math & unit solver, flashcards, quizzes, gap/conflict checks, TextRank summaries, and markdown-cleaned audio overview scripts.
+- **Free In-Browser WebGPU LLM (`WebLLM`)** — Optional zero-API-key generative AI running directly on your GPU inside the browser (`Llama 3.2 1B Fast`, `Qwen 2.5 1.5B Balanced`, `Llama 3.2 3B Smart`). Lazy-loaded only when clicked, cached locally after first download, and powers both **ZiinK AI Chat** and **natural Alex & Sam Audio Overview scripts / Studio reports**. Browsers without WebGPU fall back cleanly to the Local RAG engine.
+- **Crash-Recovery Error Fallback** — App-wide `AppErrorBoundary` prevents blank screens and lets you reload, copy error details, or clear stale cached app assets without touching your IndexedDB notes.
 - **Study & Exam Suite** — Study Hub (Pomodoro timer + ambient sound mixer), Study Calendar & Queue, Study Analytics & Drills, Exam Simulator, Voice Lecture Mode, Knowledge Graph, and Cross-Book Synthesis.
 - **Collaboration & Sharing** — Optional Firebase-backed Live Study Rooms and Share & Classroom LMS views.
 - **Customization & Backups** — Themes, paper tones, reading density, pinned toolbar actions, True Focus Mode, Command Palette (`Cmd/Ctrl + K`), Version History, and full local JSON backups.
-- **PWA Ready** — Installable as a desktop/mobile app with offline caching via Service Worker.
+- **PWA Ready** — Installable as a desktop/mobile app with offline caching via Service Worker (lazy WebLLM chunk is cached at runtime so first load stays fast).
 
 ### Power User Add-Ons (Locked — Coming Soon)
 Heavy cloud-compute extras (Auto-Hybrid / Turbo / Deep Audit cloud AI, dedicated PDF workers, and automated encrypted Cloud Vault backups) are clearly marked **Locked — Coming Soon (`ZK-PRO-LOCK-23`)** with a local-only **Notify me** toggle. There is no active billing, checkout, organization tier, or paywall blocking core features.
@@ -73,6 +75,7 @@ Heavy cloud-compute extras (Auto-Hybrid / Turbo / Deep Audit cloud AI, dedicated
 
 - **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS 4, `vite-plugin-pwa`, Lucide Icons
 - **Local Storage & Document Engines:** `idb` (IndexedDB), `pdf-lib`, `pdfjs-dist`, `docx`, `mammoth`, `jszip`, `pptxgenjs`
+- **In-Browser Generative AI (zero API keys):** `@mlc-ai/web-llm` (lazy-loaded WebGPU runtime)
 - **Backend Server:** Node.js + Express (`server.ts`, bundled to `server.js` via `esbuild`)
 - **Optional Cloud & Auth:** Firebase Auth & Firestore
 - **Optional Cloud AI (server-side only):** `@google/genai` (only activated if `GEMINI_API_KEY` is configured on the server)
@@ -183,8 +186,8 @@ If you connect your own Firebase project (for Auth, Cloud Sync, Live Study Rooms
     docker build -t ziink-studio .
     docker run -p 3000:3000 --env-file .env ziink-studio
     ```
-- **Static-Only Hosting (Vercel, Netlify, Cloudflare Pages):**
-  Ready-to-use SPA fallback configs are included (`vercel.json`, `netlify.toml`, `public/_redirects`) so routes like `/dev` don't 404 on refresh. Static hosts serve `dist/` only — offline/client-side features (Personal Vault, editors, Infinite Canvas, 37 local PDF tools) work in the browser, while `/api/*` routes require a Node/container host.
+- **Static-Only Hosting (Netlify, Vercel, Cloudflare Pages):**
+  Ready-to-use SPA fallback configs are included (`vercel.json`, `netlify.toml`, `public/_redirects`) so routes like `/dev` don't 404 on refresh. Static hosts serve `dist/` **only** — almost every core feature runs right in the browser (**Personal Vault, Notes w/ Undo/Redo, Infinite Canvas, 37 local PDF tools, Local RAG, Audio Overviews via browser speech, and WebGPU `WebLLM` generative AI**). Only server-backed routes (`/api/sources/fetch-url`, `/api/media/youtube-search`, `/api/admin/*`, `/api/v1/zink-core/*`, and optional Gemini server escalation) require a Node/container host like Render or Cloud Run.
 
 *(Configure env vars from `.env.example` in your host dashboard, enable Google & Email/Password sign-in in Firebase Auth, add your domain under Authorized domains, and restrict your Web API key by HTTP referrer.)*
 

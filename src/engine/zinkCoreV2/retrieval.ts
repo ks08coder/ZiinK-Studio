@@ -377,8 +377,20 @@ export function textRankSummarize(
   };
 }
 
+const GENERIC_KEYWORD_STOP = new Set([
+  'source', 'sources', 'note', 'notes', 'page', 'pages', 'section', 'sections', 'format',
+  'table', 'column', 'columns', 'row', 'rows', 'text', 'content', 'item', 'items', 'block',
+  'blocks', 'click', 'open', 'using', 'used', 'also', 'into', 'from', 'with', 'that', 'this',
+  'your', 'more', 'most', 'only', 'than', 'then', 'when', 'where', 'what', 'which', 'their',
+  'about', 'after', 'before', 'between', 'during', 'through', 'without', 'within', 'example',
+  'feature', 'features', 'option', 'options', 'capability', 'value', 'values', 'label', 'labels',
+  'http', 'https', 'www', 'com', 'org', 'net', 'true', 'false', 'null', 'none', 'data', 'list',
+]);
+
 export function topKeywords(text: string, limit = 8): string[] {
-  const tokens = tokenizeV2(text, false).filter((t) => !/^\d+$/.test(t) && t.length >= 3);
+  const tokens = tokenizeV2(text, false).filter(
+    (t) => !/^\d+$/.test(t) && t.length >= 4 && !GENERIC_KEYWORD_STOP.has(t)
+  );
   const counts = new Map<string, number>();
   for (const t of tokens) counts.set(t, (counts.get(t) || 0) + 1);
   return Array.from(counts.entries())

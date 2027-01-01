@@ -12,7 +12,8 @@ import type {
 } from '../types/domain';
 import { evaluateMathOrUnit } from '../engine/zinkCoreV2/generators';
 import { getZinkCoreV2 } from './zinkCoreV2Client';
-import { tokenizeV2 } from '../engine/zinkCoreV2/ontology';
+import { generateWithBrowserLlm, isBrowserLlmReady } from './browserLlm';
+import { stripMarkdownForProse, tokenizeV2 } from '../engine/zinkCoreV2/ontology';
 import {
   CircuitBreaker,
   DEFAULT_SOLO_SCOPE,
@@ -585,17 +586,20 @@ function localGenerateArtifact(params: {
   const brain = getZinkCoreV2();
   const flat = flattenSelectedSources(params.sources);
   const focus = (params.customFocus || '').trim();
-  const corpus = [params.noteContext || '', ...flat.map((s) => s.text)]
+  const rawCorpus = [params.noteContext || '', ...flat.map((s) => s.text)]
     .map((s) => s.trim())
     .filter(Boolean)
     .join('\n\n');
+  const corpus = params.kind === 'comparison_table' || params.kind === 'structured_notes'
+    ? rawCorpus.replace(/\[FORMAT:[^\]]*\]/gi, '').trim()
+    : stripMarkdownForProse(rawCorpus);
   const label = ARTIFACT_LABELS[params.kind] || 'Generated Report';
 
   const citations: CitationRef[] = flat.slice(0, 6).map((s) => ({
     sourceId: s.sourceId,
     sourceTitle: s.sourceTitle,
     location: s.location,
-    excerpt: s.text.slice(0, 180),
+    excerpt: stripMarkdownForProse(s.text).slice(0, 180) || s.text.slice(0, 180),
   }));
 
   if (!corpus) {
@@ -608,16 +612,21 @@ function localGenerateArtifact(params: {
     };
   }
 
+  const firstHeading = rawCorpus.match(/^\s*#{1,3}\s+([^\n]+)/m)?.[1]?.trim();
   const tr = brain.summarize(corpus, params.kind === 'summary' ? 6 : 8, focus || undefined);
   const keySentences = tr.keySentences.map((s) => s.text.trim()).filter(Boolean);
   const keyTerms = tr.keyTerms.slice(0, 12);
-  const lecture = brain.structureLecture(corpus);
-  const topicTitle = focus || lecture.title || keyTerms[0] || 'Workspace Notes';
+  const lecture = brain.structureLecture(rawCorpus);
+  const topicTitle =
+    focus ||
+    (firstHeading && firstHeading.length >= 3 && firstHeading.length <= 64 ? firstHeading : '') ||
+    (flat[0]?.sourceTitle ? flat[0].sourceTitle.replace(/\.(pdf|docx?|pptx?|txt|md)$/i, '') : '') ||
+    (keyTerms[0] ? keyTerms[0].charAt(0).toUpperCase() + keyTerms[0].slice(1) : 'Workspace Notes');
   const title = `${label}: ${topicTitle.slice(0, 60)}`;
   const footer =
-    '\n\n---\n> *Generated locally in your browser by **ZiinK Core v2** (backend AI server unavailable).*';
+    '\n\n---\n> *Generated locally by **ZiinK Core v2** (offline extractive summary — connect a backend Gemini API key for full generative synthesis).*';
 
-  const fallbackLines = keySentences.length > 0 ? keySentences : [corpus.slice(0, 320)];
+  const fallbackLines = keySentences.length > 0 ? keySentences : [stripMarkdownForProse(rawCorpus).slice(0, 320)];
   let body = '';
 
   switch (params.kind) {
@@ -721,6 +730,44 @@ export async function callGenerateArtifact(params: {
   notFoundNotes?: string;
   citations: CitationRef[];
 }> {
+  const tryBrowserLlmArtifact = async () => {
+    const flat = flattenSelectedSources(params.sources);
+    const contextParts = [
+      params.noteContext?.trim() ? `[Active Note]\n${stripMarkdownForProse(params.noteContext).slice(0, 3000)}` : '',
+      ...flat.slice(0, 6).map((s, i) => `[${i + 1}] ${s.sourceTitle} (${s.location})\n${stripMarkdownForProse(s.text).slice(0, 900)}`),
+    ].filter(Boolean);
+    if (contextParts.length === 0) return null;
+    const label = ARTIFACT_LABELS[params.kind] || 'Study Report';
+    const focusLine = params.customFocus?.trim() ? `\nFocus specifically on: ${params.customFocus.trim()}` : '';
+    const content = await generateWithBrowserLlm({
+      systemPrompt:
+        'You are ZiinK Studio, a crisp research writing assistant. Write clear, natural, well-structured Markdown grounded strictly in the provided context. Do not invent facts or echo raw tables or metadata tags. Include bracketed source numbers like [1] when referencing sources.',
+      userPrompt: `Create a high-quality ${label} based on the material below.${focusLine}\n\n${contextParts.join('\n\n')}`,
+      maxTokens: 900,
+      temperature: 0.35,
+    });
+    const citations: CitationRef[] = flat.slice(0, 6).map((s) => ({
+      sourceId: s.sourceId,
+      sourceTitle: s.sourceTitle,
+      location: s.location,
+      excerpt: stripMarkdownForProse(s.text).slice(0, 180) || s.text.slice(0, 180),
+    }));
+    const heading = content.match(/^#{1,2}\s+([^\n]+)/m)?.[1]?.trim();
+    return {
+      title: heading ? `${label}: ${heading.slice(0, 60)}` : `${label} (In-Browser AI)`,
+      contentMarkdown: `${content.trim()}\n\n---\n> *Generated locally on your GPU by **WebGPU LLM** (zero API keys).*`,
+      citations,
+    };
+  };
+
+  if (isBrowserLlmReady()) {
+    try {
+      const generated = await tryBrowserLlmArtifact();
+      if (generated) return generated;
+    } catch {
+      // fall through cleanly to cloud or local extractive engine
+    }
+  }
   if (!canTryCloudAi()) return localGenerateArtifact(params);
   try {
     const res = await postJson<{
@@ -897,28 +944,129 @@ export async function callGenerateAudioOverview(params: {
   const localAudio = () => {
     const brain = getZinkCoreV2();
     const flat = flattenSelectedSources(params.sources);
-    const corpus = [params.noteContext || '', ...flat.map((s) => s.text)].filter(Boolean).join('\n\n');
+    const rawCombined = [params.noteContext || '', ...flat.map((s) => s.text)]
+      .filter((s) => s && s.trim())
+      .join('\n\n');
+    const cleanCorpus = stripMarkdownForProse(rawCombined);
     const maxTurns = params.length === 'short' ? 4 : params.length === 'deep' ? 8 : 6;
-    const summary = brain.summarize(corpus || 'Add notes or select sources to build an audio overview.', maxTurns);
-    const sentences = summary.keySentences.map((s) => s.text.trim()).filter(Boolean);
-    const topic = summary.keyTerms[0] || 'your notes';
+    const style = params.audioStyle || 'deep_dive';
+
+    const firstHeading = rawCombined.match(/^\s*#{1,3}\s+([^\n]+)/m)?.[1]?.trim();
+    const summary = brain.summarize(cleanCorpus, Math.max(4, maxTurns));
+    const sentences = summary.keySentences
+      .map((s) => s.text.replace(/\s+/g, ' ').trim())
+      .filter((s) => s.length >= 24 && !s.includes('|') && !/\[FORMAT:/i.test(s))
+      .map((s) => (/[.!?]$/.test(s) ? s : `${s}.`));
+
+    const cleanSourceName = flat[0]?.sourceTitle?.replace(/\.(pdf|docx?|pptx?|txt|md)$/i, '').trim();
+    const topicRaw =
+      (firstHeading && firstHeading.length >= 3 && firstHeading.length <= 60 ? firstHeading : '') ||
+      cleanSourceName ||
+      summary.keyTerms.slice(0, 2).join(' and ') ||
+      'your notes';
+    const topic = topicRaw.replace(/^#+\s*/, '').replace(/[*_`]/g, '').trim();
+
+    if (sentences.length === 0) {
+      const emptyTurns: AudioTurn[] = [
+        { speaker: 'Alex', text: `There is not enough prose in ${topic} yet for a spoken walkthrough.` },
+        { speaker: 'Sam', text: 'Add a few full sentences to your open note or attach a text-based PDF, then generate again.' },
+      ];
+      return {
+        title: `Audio Overview: ${topic}`,
+        turns: emptyTurns,
+        scriptMarkdown: emptyTurns.map((t) => `**${t.speaker}:** ${t.text}`).join('\n\n'),
+        audioEngine: 'browser-speech' as const,
+        audioNotice: 'Add prose paragraphs (tables and formatting tags are skipped for spoken scripts).',
+      };
+    }
+
+    const openers: Record<typeof style, string> = {
+      deep_dive: `Welcome back. Today we are unpacking ${topic}, focusing on the core ideas directly from your notes and sources.`,
+      brief: `Here is your quick briefing on ${topic}. Let us jump straight to what matters most.`,
+      critique: `Today we are stress-testing ${topic} and checking what is well-supported versus what still needs evidence.`,
+      debate: `Welcome to a quick debate on ${topic}. We will look at the main claims and weigh the trade-offs.`,
+    };
+    const leadIns: Record<typeof style, string[]> = {
+      deep_dive: ['Starting with the main idea:', 'Building on that,', 'Another point worth flagging is:', 'And to round out the picture,', 'One more detail that stands out:', 'Tying this back together,'],
+      brief: ['Point one:', 'Next up:', 'Also key:', 'Finally to note:', 'Adding one more highlight:', 'In short,'],
+      critique: ['The core claim here is:', 'Worth questioning though —', 'A second assumption to check:', 'On the other hand,', 'What still feels thin is:', 'Before relying on this,'],
+      debate: ['One side of the argument is:', 'Push back on that with this point:', 'Still, supporters point out:', 'Counterpoint to keep in mind:', 'Looking closer at the evidence:', 'Putting both views side by side,'],
+    };
+    const closers: Record<typeof style, string> = {
+      deep_dive: `That wraps our walkthrough of ${topic}. Use your notes or flashcards to lock in the details.`,
+      brief: `That is the bottom line on ${topic}.`,
+      critique: `Keep those open questions in mind when you review ${topic} against primary sources.`,
+      debate: `Both angles on ${topic} matter depending on your goal—revisit the cited notes to decide where you land.`,
+    };
+
+    const bodyLimit = Math.max(1, maxTurns - 2);
+    const chosen = sentences.slice(0, bodyLimit);
     const turns: AudioTurn[] = [
-      { speaker: 'Alex', text: `Welcome back. Today we are walking through ${topic}.` },
-      ...sentences.slice(0, maxTurns - 2).map((line, i): AudioTurn => ({
+      { speaker: 'Alex', text: openers[style] },
+      ...chosen.map((line, i): AudioTurn => ({
         speaker: i % 2 === 0 ? 'Sam' : 'Alex',
-        text: i === 0 ? `The first big takeaway is: ${line}` : line,
+        text: `${leadIns[style][i % leadIns[style].length]} ${line}`,
       })),
-      { speaker: maxTurns % 2 === 0 ? 'Sam' : 'Alex', text: 'That covers the core points locally. Open your notes to dive deeper.' },
+      { speaker: chosen.length % 2 === 0 ? 'Sam' : 'Alex', text: closers[style] },
     ];
     const scriptMarkdown = turns.map((t) => `**${t.speaker}:** ${t.text}`).join('\n\n');
     return {
-      title: `Local Audio Overview: ${topic}`,
+      title: `Audio Overview: ${topic}`,
       turns,
       scriptMarkdown,
       audioEngine: 'browser-speech' as const,
-      audioNotice: 'Script generated locally by ZiinK Core v2 (played with browser speech).',
+      audioNotice: 'Script assembled locally from your notes & sources (played via browser speech).',
     };
   };
+  if (isBrowserLlmReady()) {
+    try {
+      const flat = flattenSelectedSources(params.sources);
+      const rawCombined = [params.noteContext || '', ...flat.map((s) => s.text)].filter(Boolean).join('\n\n');
+      const cleanCorpus = stripMarkdownForProse(rawCombined).slice(0, 4200);
+      if (cleanCorpus.length >= 40) {
+        const turnCount = params.length === 'short' ? 6 : params.length === 'deep' ? 12 : 8;
+        const styleDesc =
+          params.audioStyle === 'debate'
+            ? 'Hosts Alex and Sam politely debate opposing angles and trade-offs.'
+            : params.audioStyle === 'critique'
+            ? 'Sam plays constructive skeptic, questioning assumptions while Alex defends with evidence.'
+            : params.audioStyle === 'brief'
+            ? 'Fast, punchy executive briefing with crisp takeaways.'
+            : 'Warm, curious deep-dive conversation like a great study podcast.';
+        const rawScript = await generateWithBrowserLlm({
+          systemPrompt:
+            `Write a natural spoken podcast script between two hosts, Alex and Sam. ${styleDesc} Output ONLY dialogue lines in the exact format:\nAlex: ...\nSam: ...\nRules: conversational natural English, NO markdown tables, NO pipes, NO headings, NO bullet points, NO [FORMAT:] tags, grounded strictly in the provided notes.`,
+          userPrompt: `Write about ${turnCount} short natural spoken turns covering the key ideas below:\n\n${cleanCorpus}`,
+          maxTokens: 900,
+          temperature: 0.65,
+        });
+        const turns: AudioTurn[] = rawScript
+          .split(/\r?\n/)
+          .map((line) => line.replace(/^\*\*|\*\*$/g, '').trim())
+          .map((line) => {
+            const m = line.match(/^\*{0,2}(Alex|Sam)\*{0,2}:\s*(.+)$/i);
+            if (!m) return null;
+            const speaker = m[1].toLowerCase() === 'sam' ? 'Sam' : 'Alex';
+            const text = m[2].replace(/[*_`[\]|]/g, '').replace(/\s+/g, ' ').trim();
+            return text.length >= 6 ? { speaker, text } : null;
+          })
+          .filter((t): t is AudioTurn => Boolean(t));
+        if (turns.length >= 3) {
+          const heading = rawCombined.match(/^\s*#{1,3}\s+([^\n]+)/m)?.[1]?.trim();
+          const title = `Audio Overview: ${(heading || flat[0]?.sourceTitle?.replace(/\.(pdf|docx?|pptx?|txt|md)$/i, '') || 'Your Notes').slice(0, 56)}`;
+          return {
+            title,
+            turns,
+            scriptMarkdown: turns.map((t) => `**${t.speaker}:** ${t.text}`).join('\n\n'),
+            audioEngine: 'browser-speech' as const,
+            audioNotice: 'Script generated by your free in-browser WebGPU LLM (played via browser speech).',
+          };
+        }
+      }
+    } catch {
+      // fall through cleanly to cloud or localAudio
+    }
+  }
   if (!canTryCloudAi()) return localAudio();
   try {
     const res = await postJson<{

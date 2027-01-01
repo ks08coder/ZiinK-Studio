@@ -20,12 +20,25 @@ import {
   Layers,
   Paperclip,
   RotateCcw,
+  Sparkles,
   Square,
   Zap,
 } from 'lucide-react';
 import type { ChatMessage, CitationRef, Source, WebCitationRef } from '../types/domain';
 import { callZinkChat, callZinkCoreAsk, callZinkCoreFastChat, callZinkCoreV2Ask, flattenSelectedSources } from '../services/aiClient';
 import { RequestRaceGuard, defaultZinkCoreAi, DEFAULT_SOLO_SCOPE } from '@zink/core-ai';
+import { getZinkCoreV2 } from '../services/zinkCoreV2Client';
+import {
+  BROWSER_LLM_MODELS,
+  generateWithBrowserLlm,
+  getBrowserLlmStatus,
+  isBrowserLlmReady,
+  loadBrowserLlm,
+  setPreferredBrowserLlmModelId,
+  subscribeBrowserLlmStatus,
+  unloadBrowserLlm,
+  type BrowserLlmStatus,
+} from '../services/browserLlm';
 import { canUsePowerFeature } from '../services/entitlements';
 import { NotifyInterestButton, PRO_LOCK_CODE } from './ComingSoonGate';
 import { MarkdownView } from './MarkdownView';
@@ -79,12 +92,13 @@ export const ZinkAiChat: React.FC<ZinkAiChatProps> = ({
     feature: 'optional_cloud_ai_escalation',
     devPowerUnlocked: false,
   });
-  const isEngineLocked = (id: 'sovereign' | 'hybrid' | 'turbo' | 'core' | 'fast') =>
+  const isEngineLocked = (id: 'sovereign' | 'webllm' | 'hybrid' | 'turbo' | 'core' | 'fast') =>
     !cloudAiGate.allowed && (id === 'hybrid' || id === 'turbo' || id === 'core');
 
   const safeInitialEngine = isEngineLocked(defaultEngine) ? 'sovereign' : defaultEngine;
-  const [engineMode, setEngineMode] = useState<'sovereign' | 'hybrid' | 'turbo' | 'core' | 'fast'>(safeInitialEngine);
+  const [engineMode, setEngineMode] = useState<'sovereign' | 'webllm' | 'hybrid' | 'turbo' | 'core' | 'fast'>(safeInitialEngine);
   const [lockedNoticeEngine, setLockedNoticeEngine] = useState<string | null>(null);
+  const [webLlmStatus, setWebLlmStatus] = useState<BrowserLlmStatus>(() => getBrowserLlmStatus());
   const [lastMeta, setLastMeta] = useState<{
     latencyMs?: number;
     cached?: boolean;
@@ -100,6 +114,10 @@ export const ZinkAiChat: React.FC<ZinkAiChatProps> = ({
   const [lastUserPrompt, setLastUserPrompt] = useState<string>('');
   const raceGuardRef = useRef<RequestRaceGuard | null>(null);
   if (!raceGuardRef.current) raceGuardRef.current = new RequestRaceGuard();
+
+  useEffect(() => {
+    return subscribeBrowserLlmStatus(setWebLlmStatus);
+  }, []);
 
   useEffect(() => {
     setEngineMode(isEngineLocked(defaultEngine) ? 'sovereign' : defaultEngine);
@@ -178,7 +196,84 @@ export const ZinkAiChat: React.FC<ZinkAiChatProps> = ({
 
     try {
       const started = performance.now();
-      if (engineMode === 'sovereign') {
+      if (engineMode === 'webllm') {
+        const flat = flattenSelectedSources(effectiveSources);
+        const localBrain = getZinkCoreV2();
+        const queryChunks = [
+          ...flat,
+          ...(effectiveNoteCtx.trim()
+            ? [{ sourceId: activeNoteId, sourceTitle: activeNoteTitle, location: 'Active Note', text: effectiveNoteCtx }]
+            : []),
+          ...(effectiveCanvasCtx.trim()
+            ? [{ sourceId: `${activeNoteId}:canvas`, sourceTitle: `${activeNoteTitle} (Canvas)`, location: 'Canvas', text: effectiveCanvasCtx }]
+            : []),
+        ];
+        if (!isBrowserLlmReady()) {
+          const modelId = webLlmStatus.modelId;
+          onNotify('Loading free in-browser WebGPU model… (cached after first download)');
+          await loadBrowserLlm(modelId);
+        }
+        const hits = queryChunks.length > 0 ? localBrain.search(q, queryChunks, 5) : [];
+        const pickedChunks = hits.length > 0 ? hits : queryChunks.slice(0, 4).map((c) => ({
+          sourceId: c.sourceId,
+          sourceTitle: c.sourceTitle,
+          location: c.location,
+          snippet: c.text.slice(0, 750),
+        }));
+        const contextBlock = pickedChunks
+          .map((c, idx) => `[${idx + 1}] ${c.sourceTitle} (${c.location}):\n${String(c.snippet || '').slice(0, 900)}`)
+          .join('\n\n');
+        const styleHint =
+          responseMode === 'concise'
+            ? 'Be concise and bullet-focused.'
+            : responseMode === 'teach'
+            ? 'Explain step by step like a patient tutor with a simple analogy.'
+            : responseMode === 'exam'
+            ? 'Focus on high-yield exam concepts, definitions, and takeaways.'
+            : responseMode === 'research'
+            ? 'Be analytical, structured, and cite claims carefully.'
+            : 'Be clear, direct, and helpful.';
+        const replyText = await generateWithBrowserLlm({
+          systemPrompt:
+            `You are ZiinK AI, a helpful study and research assistant running locally in the user's browser via WebGPU. ${styleHint} ` +
+            (contextBlock
+              ? 'When the user asks about their notes or sources, ground your answer in the numbered excerpts below and cite them with [1], [2], etc. Do not invent facts about those sources. If the question is general knowledge or math, answer clearly and accurately.'
+              : 'No sources are attached yet, so answer clearly using your general knowledge.'),
+          userPrompt: contextBlock
+            ? `Question: ${q}\n\nWorkspace Context:\n${contextBlock}`
+            : q,
+          history: nextList.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+          maxTokens: 700,
+          temperature: 0.4,
+          signal: handle.signal,
+        });
+        if (!handle.isCurrent({ noteId: activeNoteId })) return;
+        const latencyMs = Math.round(performance.now() - started);
+        const mappedCitations: CitationRef[] = pickedChunks.slice(0, 4).map((c) => ({
+          sourceId: c.sourceId,
+          sourceTitle: c.sourceTitle,
+          location: c.location,
+          excerpt: String(c.snippet || '').slice(0, 200),
+        }));
+        const modelMeta = BROWSER_LLM_MODELS.find((m) => m.id === webLlmStatus.modelId);
+        setLastMeta({
+          latencyMs,
+          cached: false,
+          followUps: ['Summarize key takeaways', 'Quiz me on this', 'Explain simpler'],
+          routeLabel: `WebGPU LLM (${modelMeta?.shortLabel || 'Local'})`,
+          confidencePct: contextBlock ? 86 : 75,
+        });
+        const aiMsg: ChatMessage = {
+          id: uid('msg'),
+          role: 'assistant',
+          text: `${replyText}\n\n> **In-Browser WebGPU LLM** · ${modelMeta?.shortLabel || 'Local'} · Zero API keys`,
+          citations: mappedCitations,
+          webCitations: [],
+          usedWebSearch: false,
+          createdAt: new Date().toISOString(),
+        };
+        setActiveMessages([...nextList, aiMsg]);
+      } else if (engineMode === 'sovereign') {
         const flat = flattenSelectedSources(effectiveSources);
         const docs = flat.map((s) => ({
           docId: s.sourceId,
@@ -198,6 +293,162 @@ export const ZinkAiChat: React.FC<ZinkAiChatProps> = ({
             aclTags: ['solo:local'],
           });
         }
+        if (effectiveCanvasCtx.trim()) {
+          docs.push({
+            docId: `${activeNoteId}:canvas`,
+            title: `${activeNoteTitle} (Canvas)`,
+            version: 'live',
+            pageOrSection: 'Canvas',
+            text: effectiveCanvasCtx,
+            aclTags: ['solo:local'],
+          });
+        }
+
+        const combinedNoteAndCanvas = [effectiveNoteCtx, effectiveCanvasCtx].filter((t) => t.trim()).join('\n\n');
+        const hasAnyContext = docs.length > 0;
+        const isProPinboard = /\bcontradiction\s+pinboard\b/i.test(q);
+        const isQuizPrompt = /\b(quiz\s+me|create\s+(?:a\s+)?quiz|make\s+(?:a\s+)?quiz|practice\s+(?:quiz|questions)|test\s+me|exam\s+questions|mcq|mcqs)\b/i.test(q);
+        const isFlashcardPrompt = /\b(flashcards?|study\s+cards?|make\s+cards?)\b/i.test(q);
+        const isGapAuditPrompt = !isProPinboard && /\b(find\s+(?:the\s+)?gaps|gaps?\s+in\s+(?:my\s+)?sources|contradictions?|conflicts?\s+(?:across|between|in)|compare\s+(?:my\s+)?sources)\b/i.test(q);
+        const localBrain = getZinkCoreV2();
+
+        const mathCandidate = q.replace(/^\s*(?:calculate|compute|solve|evaluate|convert|what\s+is)\s+/i, '').replace(/\?\s*$/, '').trim();
+        const mathRes = !isQuizPrompt && !isFlashcardPrompt && !isGapAuditPrompt && /[0-9]/.test(mathCandidate)
+          ? localBrain.math(mathCandidate)
+          : null;
+
+        if (mathRes?.ok) {
+          const latencyMs = Number((performance.now() - started).toFixed(2));
+          setLastMeta({
+            latencyMs,
+            cached: false,
+            followUps: ['Convert the result to another unit', 'Summarize my open note', 'Quiz me on key ideas'],
+            routeLabel: 'Local Sovereign (Math Engine)',
+            confidencePct: 99,
+          });
+          const aiMsg: ChatMessage = {
+            id: uid('msg'),
+            role: 'assistant',
+            text: `**${mathRes.formatted}**\n\n- Expression: \`${mathRes.expression}\`\n${(mathRes.steps || []).map((s) => `- ${s}`).join('\n')}\n\n> **@zink/core-ai · Local Sovereign** · Offline deterministic math`,
+            citations: [],
+            webCitations: [],
+            usedWebSearch: false,
+            createdAt: new Date().toISOString(),
+          };
+          setActiveMessages([...nextList, aiMsg]);
+          return;
+        }
+
+        if (hasAnyContext && isQuizPrompt) {
+          const quiz = localBrain.quiz(flat, combinedNoteAndCanvas, 5);
+          if (quiz.questions.length > 0) {
+            const latencyMs = Number((performance.now() - started).toFixed(2));
+            const formatted = quiz.questions
+              .map((item, idx) => {
+                const opts = item.options && item.options.length > 0
+                  ? `\n${item.options.map((o, oi) => `   ${String.fromCharCode(65 + oi)}. ${o}`).join('\n')}`
+                  : '';
+                return `**${idx + 1}. ${item.question}**${opts}\n> **Answer:** ${item.correctAnswer}`;
+              })
+              .join('\n\n');
+            const mappedCites: CitationRef[] = quiz.questions
+              .map((item) => item.citation)
+              .filter((c): c is NonNullable<typeof c> => Boolean(c));
+            setLastMeta({
+              latencyMs,
+              cached: false,
+              followUps: ['Make flashcards instead', 'Summarize my open note', 'Find gaps in my sources'],
+              routeLabel: 'Local Sovereign (Quiz Engine)',
+              confidencePct: 86,
+            });
+            const aiMsg: ChatMessage = {
+              id: uid('msg'),
+              role: 'assistant',
+              text: `Generated **${quiz.questions.length} grounded practice question${quiz.questions.length === 1 ? '' : 's'}** locally:\n\n${formatted}\n\n> **@zink/core-ai · Local Sovereign** · Zero API calls`,
+              citations: mappedCites,
+              webCitations: [],
+              usedWebSearch: false,
+              createdAt: new Date().toISOString(),
+            };
+            setActiveMessages([...nextList, aiMsg]);
+            return;
+          }
+        }
+
+        if (hasAnyContext && isFlashcardPrompt) {
+          const deck = localBrain.flashcards(flat, combinedNoteAndCanvas, 5);
+          if (deck.cards.length > 0) {
+            const latencyMs = Number((performance.now() - started).toFixed(2));
+            const formatted = deck.cards
+              .map((card, idx) => `**${idx + 1}. ${card.front}**\n> ${card.back}`)
+              .join('\n\n');
+            const mappedCites: CitationRef[] = deck.cards
+              .map((c) => c.citation)
+              .filter((c): c is NonNullable<typeof c> => Boolean(c));
+            setLastMeta({
+              latencyMs,
+              cached: false,
+              followUps: ['Quiz me on key ideas', 'Summarize my open note', 'Find gaps in my sources'],
+              routeLabel: 'Local Sovereign (Flashcard Engine)',
+              confidencePct: 85,
+            });
+            const aiMsg: ChatMessage = {
+              id: uid('msg'),
+              role: 'assistant',
+              text: `Generated **${deck.cards.length} grounded flashcard${deck.cards.length === 1 ? '' : 's'}** locally:\n\n${formatted}\n\n> **@zink/core-ai · Local Sovereign** · Zero API calls`,
+              citations: mappedCites,
+              webCitations: [],
+              usedWebSearch: false,
+              createdAt: new Date().toISOString(),
+            };
+            setActiveMessages([...nextList, aiMsg]);
+            return;
+          }
+        }
+
+        if (hasAnyContext && isGapAuditPrompt) {
+          const auditChunks = flat.length > 0
+            ? flat
+            : docs.map((d) => ({ sourceId: d.docId, sourceTitle: d.title, location: d.pageOrSection, text: d.text }));
+          const report = localBrain.auditContradictions(q, auditChunks);
+          const latencyMs = Number((performance.now() - started).toFixed(2));
+          const lines = [
+            report.overview,
+            ...(report.contradictions.length > 0
+              ? ['', '**Potential Tensions / Discrepancies:**', ...report.contradictions.map((c) => `- [${c.severity.toUpperCase()}] ${c.issue} (${c.sources.join(' vs ')})`)]
+              : []),
+            ...(report.agreements.length > 0
+              ? ['', '**Agreements:**', ...report.agreements.map((a) => `- ${a}`)]
+              : []),
+            ...(report.gaps.length > 0
+              ? ['', '**Gaps & Missing Evidence:**', ...report.gaps.map((g) => `- ${g}`)]
+              : []),
+          ];
+          setLastMeta({
+            latencyMs,
+            cached: false,
+            followUps: ['Summarize my open note', 'Quiz me on key ideas', 'Make flashcards from these'],
+            routeLabel: 'Local Sovereign (Gap & Conflict Audit)',
+            confidencePct: report.confidence === 'high' ? 86 : report.confidence === 'medium' ? 68 : 48,
+          });
+          const aiMsg: ChatMessage = {
+            id: uid('msg'),
+            role: 'assistant',
+            text: `${lines.join('\n')}\n\n> **@zink/core-ai · Local Sovereign** · Zero API calls`,
+            citations: auditChunks.slice(0, 4).map((c) => ({
+              sourceId: c.sourceId,
+              sourceTitle: c.sourceTitle,
+              location: c.location,
+              excerpt: c.text.slice(0, 180),
+            })),
+            webCitations: [],
+            usedWebSearch: false,
+            createdAt: new Date().toISOString(),
+          };
+          setActiveMessages([...nextList, aiMsg]);
+          return;
+        }
+
         const res = defaultZinkCoreAi.askGrounded({
           question: q,
           documents: docs,
@@ -208,8 +459,8 @@ export const ZinkAiChat: React.FC<ZinkAiChatProps> = ({
           latencyMs: res.latencyMs,
           cached: res.cacheHit,
           followUps: res.abstention.abstained
-            ? ['Attach a PDF or DOCX source', 'Summarize active note', 'Explain step by step']
-            : ['Find conflicts across versions', 'Quiz me on this', 'Summarize as bullets'],
+            ? ['Summarize my open note', 'Quiz me on key ideas', 'Find gaps in my sources']
+            : ['Find gaps in my sources', 'Quiz me on key ideas', 'Summarize as bullets'],
           routeLabel: res.abstention.abstained ? `Abstained (${res.abstention.code || 'ZK-AI'})` : 'Local Sovereign (@zink/core-ai)',
           confidencePct: res.abstention.abstained ? 0 : 88,
         });
@@ -521,7 +772,8 @@ export const ZinkAiChat: React.FC<ZinkAiChatProps> = ({
                 <div className="inline-flex items-center rounded border zk-border overflow-x-auto max-w-full text-[10px] font-mono">
                   {(
                     [
-                      { id: 'sovereign', label: 'Local', tip: 'ZiinK Core v2 Sovereign: 100% local, zero API calls (Free & Unlocked)' },
+                      { id: 'sovereign', label: 'Local', tip: 'ZiinK Core v2 RAG: instant offline search, math & citations (zero download)' },
+                      { id: 'webllm', label: 'WebLLM', tip: 'Free real generative LLM running in your browser via WebGPU — zero API keys' },
                       { id: 'hybrid', label: 'Hybrid', tip: `Locked — Coming Soon: Auto-Hybrid cloud escalation is not live yet (${PRO_LOCK_CODE}).` },
                       { id: 'turbo', label: 'Turbo', tip: `Locked — Coming Soon: v1.1 Turbo cloud mode is not live yet (${PRO_LOCK_CODE}).` },
                       { id: 'core', label: 'Core', tip: `Locked — Coming Soon: Deep Audit cloud mode is not live yet (${PRO_LOCK_CODE}).` },
@@ -554,6 +806,8 @@ export const ZinkAiChat: React.FC<ZinkAiChatProps> = ({
                       >
                         {locked ? (
                           <Lock className="w-2.5 h-2.5 text-amber-600 dark:text-amber-400" />
+                        ) : eng.id === 'webllm' ? (
+                          <Sparkles className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400" />
                         ) : eng.id === 'turbo' ? (
                           <Zap className="w-2.5 h-2.5" />
                         ) : eng.id === 'core' || eng.id === 'sovereign' ? (
@@ -589,6 +843,75 @@ export const ZinkAiChat: React.FC<ZinkAiChatProps> = ({
                 </select>
               )}
             </div>
+            {engineMode === 'webllm' && (
+              <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/5 px-2.5 py-2 text-[10.5px] space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                    <Sparkles className="w-3 h-3 shrink-0" />
+                    <span>Free In-Browser LLM (WebGPU)</span>
+                  </span>
+                  {webLlmStatus.phase === 'ready' ? (
+                    <button
+                      type="button"
+                      onClick={() => void unloadBrowserLlm()}
+                      className="text-[10px] zk-muted hover:text-rose-500 underline"
+                    >
+                      Unload
+                    </button>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={webLlmStatus.modelId}
+                    disabled={webLlmStatus.phase === 'loading'}
+                    onChange={(e) => setPreferredBrowserLlmModelId(e.target.value)}
+                    className="flex-1 min-w-0 px-1.5 py-1 rounded border zk-border zk-paper text-[10.5px]"
+                  >
+                    {BROWSER_LLM_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label} · {m.sizeNote}
+                      </option>
+                    ))}
+                  </select>
+                  {webLlmStatus.phase !== 'ready' && (
+                    <button
+                      type="button"
+                      disabled={webLlmStatus.phase === 'loading'}
+                      onClick={() => {
+                        void loadBrowserLlm(webLlmStatus.modelId).catch((err) => {
+                          onNotify(err instanceof Error ? err.message : 'WebGPU model failed to load.', 'error');
+                        });
+                      }}
+                      className="px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 font-medium shrink-0"
+                    >
+                      {webLlmStatus.phase === 'loading' ? `${webLlmStatus.progress}%` : 'Load AI'}
+                    </button>
+                  )}
+                </div>
+                {webLlmStatus.phase === 'loading' && (
+                  <div className="space-y-1">
+                    <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-600 transition-all"
+                        style={{ width: `${webLlmStatus.progress}%` }}
+                      />
+                    </div>
+                    <div className="text-[10px] zk-muted truncate">{webLlmStatus.message}</div>
+                  </div>
+                )}
+                {(webLlmStatus.phase === 'unsupported' || webLlmStatus.phase === 'error') && (
+                  <div className="text-[10px] text-rose-600 dark:text-rose-400">{webLlmStatus.message}</div>
+                )}
+                {webLlmStatus.phase === 'ready' && (
+                  <div className="text-[10px] text-emerald-700 dark:text-emerald-300 truncate">{webLlmStatus.message}</div>
+                )}
+                {webLlmStatus.phase === 'idle' && (
+                  <div className="text-[10px] zk-muted">
+                    Downloads once directly to your browser—zero API keys, zero server cost.
+                  </div>
+                )}
+              </div>
+            )}
             {lockedNoticeEngine && (
               <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[10.5px] text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-start gap-1.5 min-w-0 flex-1">

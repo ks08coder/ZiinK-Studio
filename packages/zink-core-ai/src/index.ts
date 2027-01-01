@@ -19,6 +19,7 @@ import {
   fnv64Hex,
   type ContinueResult,
   type GroundedAskResult,
+  type IndexedChunk,
   type SourceDocumentInput,
   type TenantAclScope,
   type TraceRecord,
@@ -42,7 +43,75 @@ import {
 } from './gateway/index.ts';
 import { predictNextClause } from './predict/index.ts';
 import { DEFAULT_INCUMBENT_POLICY } from './tuning/index.ts';
-import { enforceHallucinationGates } from './verify/index.ts';
+import { enforceHallucinationGates, isSubstantiveText } from './verify/index.ts';
+
+const SUMMARY_INTENT_RE =
+  /\b(summari[sz]e|summari[sz]ation|summary|sum\s+up|overview|recap|tl;?dr|condense|digest|gist|outline|abstract|highlights|key\s+(points|takeaways|concepts|ideas)|main\s+(ideas|points|takeaways|concepts)|what('?s|\s+is|\s+are)\s+(this|it|these|my\s+\w+|the\s+\w+)\s+(about|covering|saying)|what('?s|\s+is|\s+are)\s+(in|inside|covered\s+in)\s+(this|these|my|the)\b|explain\s+(this|it|all|everything|(?:the|my|this|these|our|all)\s+(note|notes|source|sources|doc|document|documents|pdf|pdfs|page|pages|chapter|material))|tell\s+me\s+(about\s+)?(this|it|all|everything|(?:the|my|this|these|our|all)\s+(note|notes|source|sources|doc|document|documents|pdf|pdfs|page|pages|chapter|material))|walk\s+me\s+through|break\s+(this|it)\s+down|teach\s+me|help\s+me\s+understand|brief\s+me|list\s+(all\s+)?(the\s+)?(topics|concepts|ideas|definitions|headings|sections|points|takeaways))\b/i;
+
+const SUMMARY_STOP_WORDS_RE =
+  /\b(please|pls|can|could|would|should|you|me|us|my|your|a|an|the|this|that|these|those|it|all|of|in|on|for|to|from|give|make|write|provide|create|tell|show|help|list|short|brief|quick|concise|detailed|simple|simply|bullet|bullets|points|point|notes?|sources?|documents?|docs?|pdfs?|files?|pages?|chapters?|sections?|text|content|material|everything|anything|here|about|inside|covering|covered|saying|is|are|what|whats|summari[sz]e|summari[sz]ation|summary|sum\s+up|overview|recap|tl;?dr|condense|digest|gist|outline|abstract|highlights|key|main|ideas|takeaways|concepts|topics|definitions|headings|explain|walk|through|break|down|teach|understand)\b/gi;
+
+function parseSummaryRequest(query: string): { isSummary: boolean; focusQuery: string } {
+  const isSummary = SUMMARY_INTENT_RE.test(query);
+  if (!isSummary) return { isSummary: false, focusQuery: '' };
+  const focusQuery = query
+    .replace(SUMMARY_STOP_WORDS_RE, ' ')
+    .replace(/[^a-z0-9\s-]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { isSummary: true, focusQuery };
+}
+
+function selectRepresentativeChunks(
+  allowed: IndexedChunk[],
+  maxChunks = 5
+): { packed: Array<{ chunk: IndexedChunk; score: number }>; injectionDetected: boolean } {
+  if (allowed.length === 0) return { packed: [], injectionDetected: false };
+  // Compute corpus term frequency so high-signal chunks rank ahead of stubs
+  const tf = new Map<string, number>();
+  for (const ch of allowed) {
+    for (const tok of ch.tokens) tf.set(tok, (tf.get(tok) || 0) + 1);
+  }
+  const scored = allowed
+    .filter((ch) => isSubstantiveText(ch.text) && ch.text.trim().length >= 24)
+    .map((ch, idx) => {
+      const uniqueToks = Array.from(new Set(ch.tokens));
+      const infoSum = uniqueToks.reduce((acc, t) => acc + Math.log1p(tf.get(t) || 1), 0);
+      const density = infoSum / Math.sqrt(uniqueToks.length + 3);
+      const leadBonus = idx === 0 ? 0.35 : 0;
+      const score = Number((density + leadBonus).toFixed(4));
+      return { chunk: ch, score, idx };
+    });
+
+  if (scored.length === 0) {
+    return {
+      packed: allowed.slice(0, maxChunks).map((chunk) => ({ chunk, score: 0.5 })),
+      injectionDetected: allowed.some((c) => c.injectionRisk),
+    };
+  }
+
+  // Pick diverse chunks across distinct docIds first, then fill by highest score
+  scored.sort((a, b) => b.score - a.score);
+  const picked: Array<{ chunk: IndexedChunk; score: number; idx: number }> = [];
+  const seenDocs = new Set<string>();
+  for (const item of scored) {
+    if (picked.length >= maxChunks) break;
+    if (!seenDocs.has(item.chunk.docId)) {
+      picked.push(item);
+      seenDocs.add(item.chunk.docId);
+    }
+  }
+  for (const item of scored) {
+    if (picked.length >= maxChunks) break;
+    if (!picked.includes(item)) picked.push(item);
+  }
+  // Present excerpts in natural document reading order
+  picked.sort((a, b) => a.idx - b.idx);
+  return {
+    packed: picked.map(({ chunk, score }) => ({ chunk, score: Math.min(0.95, Math.max(0.4, score / 4)) })),
+    injectionDetected: picked.some((p) => p.chunk.injectionRisk),
+  };
+}
 
 export class ZinkCoreAiEngine {
   readonly cache = new ScopedLruCache<GroundedAskResult>(120, 5 * 60_000);
@@ -282,7 +351,7 @@ export class ZinkCoreAiEngine {
       };
     }
 
-    const docVersions = opts.documents.map((d) => `${d.docId}@${d.version}`);
+    const docVersions = opts.documents.map((d) => `${d.docId}@${d.version}#${d.text.length}:${fnv64Hex(d.text).slice(0, 8)}`);
     const cacheKey = this.cache.makeKey(scope, cleanQ, docVersions, String(Boolean(opts.strictSourcesOnly)));
     const cached = this.cache.get(cacheKey);
     if (cached) {
@@ -293,7 +362,16 @@ export class ZinkCoreAiEngine {
     const chunks = chunkDocumentsWithOffsets(opts.documents);
     const { allowed, filteredOutCount } = filterChunksByAcl(chunks, scope);
     const conflicts = detectVersionConflicts(allowed);
-    const { packed, injectionDetected } = retrieveAndPackChunks(cleanQ, allowed);
+    const summaryReq = parseSummaryRequest(cleanQ);
+    let { packed, injectionDetected } = retrieveAndPackChunks(
+      summaryReq.isSummary && summaryReq.focusQuery ? summaryReq.focusQuery : cleanQ,
+      allowed
+    );
+    if (summaryReq.isSummary && allowed.length > 0 && (packed.length === 0 || !summaryReq.focusQuery)) {
+      const rep = selectRepresentativeChunks(allowed, 5);
+      packed = rep.packed;
+      injectionDetected = injectionDetected || rep.injectionDetected;
+    }
 
     const finalize = (res: GroundedAskResult): GroundedAskResult => {
       const elapsed = Number(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0).toFixed(2));
@@ -389,7 +467,10 @@ export class ZinkCoreAiEngine {
       });
     }
 
-    const citations = buildVerifiedCitations(packed, cleanQ).map((c) => ({
+    const citations = buildVerifiedCitations(
+      packed,
+      summaryReq.isSummary ? summaryReq.focusQuery : cleanQ
+    ).map((c) => ({
       ...c,
       quoteHash: fnv64Hex(c.excerpt).slice(0, 10),
       groundingType: 'grounded' as const,
@@ -402,8 +483,8 @@ export class ZinkCoreAiEngine {
     if (hasNumericConflict) {
       lines.push(`> **Conflict detected (\`ZK-AI-ABSTAIN-CONFLICT\`):** ${conflicts.map((c) => c.summary).join(' ')}`);
     }
-    lines.push('Based on your permitted sources:');
-    citations.slice(0, 3).forEach((c, idx) => {
+    lines.push(summaryReq.isSummary ? 'Summary from your permitted sources:' : 'Based on your permitted sources:');
+    citations.slice(0, summaryReq.isSummary ? 5 : 3).forEach((c, idx) => {
       lines.push(`- ${c.excerpt} [${idx + 1}] (${c.title} · ${c.pageOrSection} · chars ${c.startOffset}–${c.endOffset})`);
     });
 

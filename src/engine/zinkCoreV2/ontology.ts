@@ -288,14 +288,56 @@ export function extractFeatures(text: string): string[] {
   return feats;
 }
 
+export function stripMarkdownForProse(text: string): string {
+  const lines = String(text || '')
+    .replace(/\r/g, '\n')
+    .replace(/\[FORMAT:[^\]]*\]/gi, '')
+    .replace(/```[\s\S]*?```/g, '\n')
+    .split('\n');
+
+  const kept: string[] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      kept.push('');
+      continue;
+    }
+    // Skip markdown horizontal rules & table separator/data rows (awful in TTS and prose summaries)
+    if (/^[-*_]{3,}$/.test(line)) continue;
+    if (/^\|[\s:|\-]+\|?$/.test(line)) continue;
+    if (line.startsWith('|') && (line.match(/\|/g) || []).length >= 2) continue;
+    // Strip callout/blockquote/heading/list prefixes and inline markdown styling
+    const cleaned = line
+      .replace(/^>+\s*/, '')
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^[-*+]\s+\[[ xX]\]\s+/, '')
+      .replace(/^[-*+]\s+/, '')
+      .replace(/^\d+\.\s+/, '')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, a, b) => b || a)
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/\*([^*]+)\*/g, '$1')
+      .replace(/~~([^~]+)~~/g, '$1')
+      .replace(/==([^=]+)==/g, '$1')
+      .replace(/\[(\d+)\]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length >= 2) kept.push(cleaned);
+  }
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export function splitSentences(text: string): string[] {
-  const cleaned = String(text || '').replace(/\r/g, '\n').trim();
+  const cleaned = stripMarkdownForProse(text);
   if (!cleaned) return [];
   const rawParts = cleaned
-    .split(/(?<=[.!?])\s+|\n{2,}|\n(?=[•\-*\d]+\.?\s)/)
-    .map((s) => s.replace(/^[•\-*]\s*/, '').trim())
-    .filter((s) => s.length >= 18);
-  return rawParts.length > 0 ? rawParts : [cleaned];
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.replace(/^[•\-*]\s*/, '').replace(/\s+/g, ' ').trim())
+    .filter((s) => s.length >= 22 && !/^\|/.test(s) && !/^\[FORMAT:/i.test(s));
+  return rawParts.length > 0 ? rawParts : cleaned.length >= 12 ? [cleaned] : [];
 }
 
 export class ConceptOntology {

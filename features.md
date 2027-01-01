@@ -170,7 +170,7 @@ This editor builds a page out of **blocks** (stackable pieces, like Lego bricks 
   - *Synthesize:* `Summarize below`, `Extract action items`, `Verify & cite sources`
   - *Study:* `Explain simply`, `Generate quiz questions`, `Translate (Spanish)`
 - **Instant AI Shortcuts:** **`Ctrl/Cmd+Enter`** or **`Ctrl/Cmd+Space`** triggers instant AI Continue right at your cursor.
-- **1-Click Undo on AI Insertions:** Don't like what the AI added? Click Undo once and it vanishes cleanly.
+- **Per-Page Undo / Redo & Always-Visible Toolbar:** Top bar includes **Undo** (`Ctrl/Cmd+Z`), **Redo** (`Ctrl/Cmd+Shift+Z` / `Ctrl+Y`), **Bold** (`Ctrl/Cmd+B`), **Italic** (`Ctrl/Cmd+I`), **Strikethrough**, **Inline Code**, **Highlight**, **Link** (`Ctrl/Cmd+K`), **Clear Formatting**, and **Copy Markdown**.
 - **Race-Condition Shield:** If you switch notes or keep typing fast while an AI answer is still cooking, the old slow answer is **silently thrown in the trash** so it never scribbles over the wrong note!
 
 ---
@@ -281,7 +281,8 @@ Generate clean structured docs from your sources & notes:
 - If your note is still empty, shows a friendly message telling you what to add first instead of crashing.
 
 ### Tab 5 — `Audio` (Audio Overview)
-- Generates a spoken study briefing / audio overview script you can listen to or export.
+- Generates a clean spoken study briefing / dual-host Alex & Sam script (skips raw markdown tables and formatting tags automatically).
+- Includes a 1-click **Load AI** button for the free in-browser **WebGPU LLM** (`@mlc-ai/web-llm`) so Alex & Sam scripts sound like a natural podcast with zero API keys.
 
 ---
 
@@ -295,8 +296,9 @@ Your smart study buddy panel that can float or dock beside your notes.
   - **`Concise`** — Short and straight to the point.
   - **`Research`** — Deeper, structured, citation-heavy.
   - **`Exam Prep`** — Focuses on testable facts and practice.
-- **5 Brain / Engine Modes:**
-  - **`Local`** (`Sovereign`) — **100% offline** ZiinK Core v2. Zero internet calls. Free forever.
+- **6 Brain / Engine Modes:**
+  - **`Local`** (`Sovereign`) — **100% offline** ZiinK Core v2 RAG (stemming, filler filtering, math, quizzes, flashcards, gap audits, Canvas + Note + Source context). Zero downloads, zero internet calls.
+  - **`WebLLM`** (`Free In-Browser GPU AI`) — Real open-weight generative LLM (`Llama 3.2 1B`, `Qwen 2.5 1.5B`, or `Llama 3.2 3B`) running right on your GPU via WebGPU. **Zero API keys, zero server cost**, cached locally after first download; automatically falls back to Local RAG if WebGPU isn't available.
   - **`Hybrid`** (`Auto-Hybrid`) — Tries local brain first; only asks the cloud if allowed and confidence is low.
   - **`Turbo`** — Low-latency cached synthesis (when server cloud is set up).
   - **`Core`** (`Deep Audit`) — Full contradiction check, gap check, and citation trace.

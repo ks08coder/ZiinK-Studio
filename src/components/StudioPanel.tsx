@@ -49,6 +49,12 @@ import {
   fetchUrlSource,
 } from '../services/aiClient';
 import {
+  getBrowserLlmStatus,
+  loadBrowserLlm,
+  subscribeBrowserLlmStatus,
+  type BrowserLlmStatus,
+} from '../services/browserLlm';
+import {
   chunkTextBySize,
   parseDocxFile,
   parsePptxFile,
@@ -207,6 +213,11 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const speechPausedRef = useRef(false);
+  const [webLlmStatus, setWebLlmStatus] = useState<BrowserLlmStatus>(() => getBrowserLlmStatus());
+
+  useEffect(() => {
+    return subscribeBrowserLlmStatus(setWebLlmStatus);
+  }, []);
 
   const selectedSources = sources.filter((s) => s.selected && s.status !== 'error');
   const totalChunks = sources.reduce((sum, s) => sum + s.chunks.length, 0);
@@ -621,18 +632,11 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
     setAudioBusy(true);
     stopAudioPlayback();
     try {
-      const styleNote =
-        audioStyle === 'debate'
-          ? '\n[FORMAT: Hosts Alex and Sam take opposing viewpoints in a lively debate, weighing evidence from the sources.]'
-          : audioStyle === 'critique'
-          ? '\n[FORMAT: Host Sam plays devil’s advocate, critiquing weak assumptions and missing citations.]'
-          : audioStyle === 'brief'
-          ? '\n[FORMAT: Rapid executive briefing with crisp takeaways.]'
-          : '\n[FORMAT: Deep dive collaborative conversation.]';
       const res = await callGenerateAudioOverview({
         length: audioLength,
+        audioStyle,
         synthesizeAudio: true,
-        noteContext: `${noteContext}${styleNote}`,
+        noteContext,
         sources,
       });
       const item: AudioOverview = {
@@ -1492,6 +1496,32 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                 {audioBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{audioBusy ? 'Synthesizing...' : 'Generate Audio'}</span>
               </button>
+            </div>
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 text-[10.5px]">
+              <span className="truncate text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5">
+                <Sparkles className="w-3 h-3 shrink-0" />
+                {webLlmStatus.phase === 'ready'
+                  ? 'Free WebGPU LLM active — natural AI scripts enabled'
+                  : webLlmStatus.phase === 'loading'
+                  ? `Loading free WebGPU AI (${webLlmStatus.progress}%)…`
+                  : webLlmStatus.phase === 'unsupported' || webLlmStatus.phase === 'error'
+                  ? webLlmStatus.message
+                  : 'Want natural AI scripts with no API key?'}
+              </span>
+              {webLlmStatus.phase !== 'ready' && webLlmStatus.phase !== 'unsupported' && (
+                <button
+                  type="button"
+                  disabled={webLlmStatus.phase === 'loading'}
+                  onClick={() => {
+                    void loadBrowserLlm().catch((err) => {
+                      onNotify(err instanceof Error ? err.message : 'WebGPU model failed to load.', 'error');
+                    });
+                  }}
+                  className="px-2 py-0.5 rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 font-medium shrink-0"
+                >
+                  {webLlmStatus.phase === 'loading' ? `${webLlmStatus.progress}%` : 'Load AI'}
+                </button>
+              )}
             </div>
 
             {/* Interactive Mode: Interrupt & Ask Hosts */}

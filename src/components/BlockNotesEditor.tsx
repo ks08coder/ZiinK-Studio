@@ -69,6 +69,9 @@ import {
   SlidersHorizontal,
   PenLine,
   LayoutList,
+  Undo2,
+  Redo2,
+  RemoveFormatting,
 } from 'lucide-react';
 import type {
   BlockType,
@@ -426,6 +429,117 @@ export const BlockNotesEditor: React.FC<BlockNotesEditorProps> = ({
   const blocksRef = useRef<NoteBlock[]>(blocks);
   blocksRef.current = blocks;
 
+  // Per-page Undo / Redo history with typing coalescing
+  const cloneBlocks = (list: NoteBlock[]): NoteBlock[] =>
+    list.map((b) => ({
+      ...b,
+      rows: b.rows ? b.rows.map((r) => [...r]) : undefined,
+      comments: b.comments ? b.comments.map((c) => ({ ...c })) : undefined,
+      meta: b.meta
+        ? {
+            ...b.meta,
+            kpis: b.meta.kpis ? b.meta.kpis.map((k) => ({ ...k })) : undefined,
+            tabs: b.meta.tabs ? b.meta.tabs.map((t) => ({ ...t })) : undefined,
+            dbRows: b.meta.dbRows ? b.meta.dbRows.map((r) => ({ ...r })) : undefined,
+          }
+        : undefined,
+    }));
+
+  const historyRef = useRef<{
+    pageId: string;
+    past: NoteBlock[][];
+    future: NoteBlock[][];
+    lastSnap: NoteBlock[];
+    lastSig: string;
+    lastPushAt: number;
+    applying: boolean;
+  }>({
+    pageId: page.id,
+    past: [],
+    future: [],
+    lastSnap: cloneBlocks(blocks),
+    lastSig: JSON.stringify(blocks),
+    lastPushAt: 0,
+    applying: false,
+  });
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+
+  useEffect(() => {
+    const h = historyRef.current;
+    const sig = JSON.stringify(blocks);
+    if (h.pageId !== page.id) {
+      h.pageId = page.id;
+      h.past = [];
+      h.future = [];
+      h.lastSnap = cloneBlocks(blocks);
+      h.lastSig = sig;
+      h.lastPushAt = 0;
+      h.applying = false;
+      setCanUndo(false);
+      setCanRedo(false);
+      return;
+    }
+    if (sig === h.lastSig) return;
+    if (h.applying) {
+      h.applying = false;
+      h.lastSnap = cloneBlocks(blocks);
+      h.lastSig = sig;
+      return;
+    }
+    const now = Date.now();
+    const isStructural = blocks.length !== h.lastSnap.length || blocks.some((b, i) => b.id !== h.lastSnap[i]?.id || b.type !== h.lastSnap[i]?.type);
+    const shouldPush = h.past.length === 0 || isStructural || now - h.lastPushAt > 650;
+    if (shouldPush) {
+      h.past.push(cloneBlocks(h.lastSnap));
+      if (h.past.length > 60) h.past.shift();
+      h.lastPushAt = now;
+    }
+    h.future = [];
+    h.lastSnap = cloneBlocks(blocks);
+    h.lastSig = sig;
+    setCanUndo(h.past.length > 0);
+    setCanRedo(false);
+  }, [blocks, page.id]);
+
+  const handleUndo = () => {
+    const h = historyRef.current;
+    if (h.past.length === 0) return;
+    if (flowSyncTimerRef.current) {
+      window.clearTimeout(flowSyncTimerRef.current);
+      flowSyncTimerRef.current = null;
+    }
+    const prev = h.past.pop()!;
+    h.future.push(cloneBlocks(blocksRef.current));
+    if (h.future.length > 60) h.future.shift();
+    h.applying = true;
+    h.lastSnap = cloneBlocks(prev);
+    h.lastSig = JSON.stringify(prev);
+    setCanUndo(h.past.length > 0);
+    setCanRedo(h.future.length > 0);
+    if (editorMode === 'flow') setFlowDraft(blocksToFlowMarkdown(prev));
+    onUpdateBlocks(cloneBlocks(prev));
+  };
+
+  const handleRedo = () => {
+    const h = historyRef.current;
+    if (h.future.length === 0) return;
+    if (flowSyncTimerRef.current) {
+      window.clearTimeout(flowSyncTimerRef.current);
+      flowSyncTimerRef.current = null;
+    }
+    const next = h.future.pop()!;
+    h.past.push(cloneBlocks(blocksRef.current));
+    if (h.past.length > 60) h.past.shift();
+    h.applying = true;
+    h.lastSnap = cloneBlocks(next);
+    h.lastSig = JSON.stringify(next);
+    setCanUndo(h.past.length > 0);
+    setCanRedo(h.future.length > 0);
+    if (editorMode === 'flow') setFlowDraft(blocksToFlowMarkdown(next));
+    onUpdateBlocks(cloneBlocks(next));
+  };
+
   const docStats = useMemo(() => {
     let words = 0;
     let chars = 0;
@@ -664,16 +778,116 @@ export const BlockNotesEditor: React.FC<BlockNotesEditorProps> = ({
     if (el && el.selectionStart !== el.selectionEnd) {
       const start = el.selectionStart;
       const end = el.selectionEnd;
-      const next =
-        blk.content.slice(0, start) +
-        prefix +
-        blk.content.slice(start, end) +
-        suffix +
-        blk.content.slice(end);
+      const selected = blk.content.slice(start, end);
+      const isWrapped = selected.startsWith(prefix) && selected.endsWith(suffix) && selected.length >= prefix.length + suffix.length;
+      const nextChunk = isWrapped ? selected.slice(prefix.length, selected.length - suffix.length) : `${prefix}${selected}${suffix}`;
+      const next = blk.content.slice(0, start) + nextChunk + blk.content.slice(end);
       updateBlock(targetId, { content: next });
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(start, start + nextChunk.length);
+      });
       return;
     }
-    updateBlock(targetId, { content: `${blk.content}${blk.content && !blk.content.endsWith(' ') ? ' ' : ''}${prefix}text${suffix}` });
+    const sep = blk.content && !blk.content.endsWith(' ') ? ' ' : '';
+    const insertStart = blk.content.length + sep.length + prefix.length;
+    updateBlock(targetId, { content: `${blk.content}${sep}${prefix}text${suffix}` });
+    if (el) {
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(insertStart, insertStart + 4);
+      });
+    }
+  };
+
+  const handleInsertLink = () => {
+    const targetId = focusedBlockId || blocks[0]?.id;
+    if (!targetId) return;
+    const blk = blocks.find((b) => b.id === targetId);
+    if (!blk) return;
+    const el = document.querySelector(`#zink-blk-${targetId} textarea`) as HTMLTextAreaElement | null;
+    const start = el?.selectionStart ?? blk.content.length;
+    const end = el?.selectionEnd ?? blk.content.length;
+    const label = start !== end ? blk.content.slice(start, end) : 'link text';
+    const insertion = `[${label}](https://)`;
+    const next = blk.content.slice(0, start) + insertion + blk.content.slice(end);
+    updateBlock(targetId, { content: next });
+    if (el) {
+      requestAnimationFrame(() => {
+        el.focus();
+        const urlStart = start + label.length + 3;
+        el.setSelectionRange(urlStart, urlStart + 8);
+      });
+    }
+  };
+
+  const handleClearFormatting = () => {
+    const targetId = focusedBlockId || blocks[0]?.id;
+    if (!targetId) return;
+    const blk = blocks.find((b) => b.id === targetId);
+    if (!blk) return;
+    const el = document.querySelector(`#zink-blk-${targetId} textarea`) as HTMLTextAreaElement | null;
+    const strip = (s: string) =>
+      s
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/__([^_]+)__/g, '$1')
+        .replace(/\*([^*]+)\*/g, '$1')
+        .replace(/~~([^~]+)~~/g, '$1')
+        .replace(/==([^=]+)==/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    if (el && el.selectionStart !== el.selectionEnd) {
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const cleaned = strip(blk.content.slice(start, end));
+      updateBlock(targetId, { content: blk.content.slice(0, start) + cleaned + blk.content.slice(end) });
+      return;
+    }
+    updateBlock(targetId, { content: strip(blk.content), align: 'left', textColor: undefined, bgColor: undefined });
+    onNotify('Cleared inline formatting.');
+  };
+
+  const handleCopyNoteMd = () => {
+    const md = serializePageToMarkdown({ ...page, blocks });
+    navigator.clipboard?.writeText(md).then(
+      () => {
+        setCopiedMd(true);
+        window.setTimeout(() => setCopiedMd(false), 1600);
+        onNotify('Copied note as Markdown.');
+      },
+      () => onNotify('Could not access clipboard.', 'error')
+    );
+  };
+
+  const handleEditorKeyDownCapture = (e: React.KeyboardEvent) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) {
+      if (canUndo) {
+        e.preventDefault();
+        handleUndo();
+      }
+      return;
+    }
+    if ((k === 'z' && e.shiftKey) || k === 'y') {
+      if (canRedo) {
+        e.preventDefault();
+        handleRedo();
+      }
+      return;
+    }
+    if (editorMode === 'blocks') {
+      if (k === 'b') {
+        e.preventDefault();
+        handleWrapFormat('**');
+      } else if (k === 'i') {
+        e.preventDefault();
+        handleWrapFormat('*');
+      } else if (k === 'k') {
+        e.preventDefault();
+        handleInsertLink();
+      }
+    }
   };
 
   const handleAddDailyEntry = () => {
@@ -1072,7 +1286,10 @@ export const BlockNotesEditor: React.FC<BlockNotesEditorProps> = ({
   let printNumCounter = 0;
 
   return (
-    <div className={`print-notes-container h-full overflow-y-auto thin-scroll zk-paper ${fontClass}`}>
+    <div
+      onKeyDownCapture={handleEditorKeyDownCapture}
+      className={`print-notes-container h-full overflow-y-auto thin-scroll zk-paper ${fontClass}`}
+    >
       {/* Dedicated Clean Multi-Page Semantic Print View */}
       <article className="print-only max-w-3xl mx-auto px-6 py-4 text-neutral-900 space-y-3">
         <header className="border-b border-neutral-300 pb-3 mb-4">
@@ -1537,10 +1754,110 @@ export const BlockNotesEditor: React.FC<BlockNotesEditorProps> = ({
           )}
         </div>
 
-        {/* Top Action Strip + Live Stats + Task Progress */}
-        <div className="space-y-2.5 pb-3 border-b zk-border-soft">
+        {/* Top Action Strip + Undo/Redo + Basic Formatting + Live Stats */}
+        <div className="space-y-2 pb-3 border-b zk-border-soft">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] zk-muted tabular-nums">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] zk-muted tabular-nums">
+              <div className="inline-flex items-center gap-0.5 pr-1.5 border-r zk-border-soft">
+                <button
+                  type="button"
+                  disabled={!canUndo}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleUndo}
+                  title="Undo (Ctrl+Z)"
+                  aria-label="Undo"
+                  className="flex h-7 w-7 items-center justify-center rounded-md zk-hover disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!canRedo}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleRedo}
+                  title="Redo (Ctrl+Shift+Z)"
+                  aria-label="Redo"
+                  className="flex h-7 w-7 items-center justify-center rounded-md zk-hover disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {editorMode === 'blocks' && (
+                <div className="inline-flex items-center gap-0.5 pr-1.5 border-r zk-border-soft">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => { e.preventDefault(); handleWrapFormat('**'); }}
+                    title="Bold (Ctrl+B)"
+                    aria-label="Bold"
+                    className="flex h-7 w-7 items-center justify-center rounded-md zk-hover"
+                  >
+                    <Bold className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => { e.preventDefault(); handleWrapFormat('*'); }}
+                    title="Italic (Ctrl+I)"
+                    aria-label="Italic"
+                    className="flex h-7 w-7 items-center justify-center rounded-md zk-hover"
+                  >
+                    <Italic className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => { e.preventDefault(); handleWrapFormat('~~'); }}
+                    title="Strikethrough"
+                    aria-label="Strikethrough"
+                    className="hidden sm:flex h-7 w-7 items-center justify-center rounded-md zk-hover"
+                  >
+                    <Strikethrough className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => { e.preventDefault(); handleWrapFormat('`'); }}
+                    title="Inline code"
+                    aria-label="Inline code"
+                    className="hidden sm:flex h-7 w-7 items-center justify-center rounded-md zk-hover"
+                  >
+                    <Code2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => { e.preventDefault(); handleWrapFormat('=='); }}
+                    title="Highlight"
+                    aria-label="Highlight"
+                    className="hidden sm:flex h-7 w-7 items-center justify-center rounded-md zk-hover"
+                  >
+                    <Highlighter className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => { e.preventDefault(); handleInsertLink(); }}
+                    title="Insert link (Ctrl+K)"
+                    aria-label="Insert link"
+                    className="flex h-7 w-7 items-center justify-center rounded-md zk-hover"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => { e.preventDefault(); handleClearFormatting(); }}
+                    title="Clear formatting"
+                    aria-label="Clear formatting"
+                    className="hidden sm:flex h-7 w-7 items-center justify-center rounded-md zk-hover"
+                  >
+                    <RemoveFormatting className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyNoteMd}
+                    title="Copy note as Markdown"
+                    aria-label="Copy note"
+                    className="flex h-7 w-7 items-center justify-center rounded-md zk-hover"
+                  >
+                    {copiedMd ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => setShowStatsDetail((v) => !v)}

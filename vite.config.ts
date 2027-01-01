@@ -52,8 +52,18 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: ['**/assets/lib-*.js', '**/*web-llm*', '**/*webllm*'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/(?:lib-|webllm).*\.js$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'zink-webllm-chunk-cache',
+                expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 90 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
