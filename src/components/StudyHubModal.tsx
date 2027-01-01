@@ -187,6 +187,12 @@ export const StudyHubModal: React.FC<StudyHubModalProps> = ({
     setYtSearchErr(null);
     try {
       const resp = await fetch(`/api/media/youtube-search?q=${encodeURIComponent(q)}`);
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setYtSearchResults([]);
+        setYtSearchErr('YouTube search requires the ZiinK Express server (unavailable on static hosting).');
+        return;
+      }
       const data = await resp.json();
       setYtSearchResults(Array.isArray(data.results) ? data.results : []);
       if (data.error) setYtSearchErr(data.error);

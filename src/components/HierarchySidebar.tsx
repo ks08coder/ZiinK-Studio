@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronDown,
@@ -69,25 +69,21 @@ export const HierarchySidebar: React.FC<HierarchySidebarProps> = React.memo(({
   onOpenSourcesPanel,
 }) => {
   const [filter, setFilter] = useState<SidebarFilter>('all');
-  const [expandedBooks, setExpandedBooks] = useState<Record<string, boolean>>(() => {
-    const map: Record<string, boolean> = {};
-    workspace.books.forEach((b) => {
-      map[b.id] = true;
-    });
-    return map;
-  });
-  const [expandedNotebooks, setExpandedNotebooks] = useState<Record<string, boolean>>(() => {
-    const map: Record<string, boolean> = {};
-    workspace.notebooks.forEach((nb) => {
-      map[nb.id] = true;
-    });
-    return map;
-  });
-  const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>(() => {
-    const map: Record<string, boolean> = {};
-    if (workspace.activeNoteId) map[workspace.activeNoteId] = true;
-    return map;
-  });
+  const [expandedBooks, setExpandedBooks] = useState<Record<string, boolean>>({});
+  const [expandedNotebooks, setExpandedNotebooks] = useState<Record<string, boolean>>({});
+  const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
+  const prevActivePageRef = useRef<string | null>(workspace.activePageId);
+
+  useEffect(() => {
+    const currPageId = workspace.activePageId;
+    if (!currPageId || prevActivePageRef.current === currPageId) return;
+    prevActivePageRef.current = currPageId;
+    const page = workspace.pages.find((p) => p.id === currPageId);
+    if (!page) return;
+    setExpandedBooks((prev) => ({ ...prev, [page.bookId]: true }));
+    setExpandedNotebooks((prev) => ({ ...prev, [page.notebookId]: true }));
+    setExpandedNotes((prev) => ({ ...prev, [page.noteId]: true }));
+  }, [workspace.activePageId, workspace.pages]);
 
   const [menuId, setMenuId] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{
@@ -143,8 +139,8 @@ export const HierarchySidebar: React.FC<HierarchySidebarProps> = React.memo(({
   };
 
   const anyExpanded = useMemo(() => {
-    const hasOpenBook = workspace.books.some((b) => expandedBooks[b.id] !== false);
-    const hasOpenNb = workspace.notebooks.some((nb) => expandedNotebooks[nb.id] !== false);
+    const hasOpenBook = workspace.books.some((b) => Boolean(expandedBooks[b.id]));
+    const hasOpenNb = workspace.notebooks.some((nb) => Boolean(expandedNotebooks[nb.id]));
     const hasOpenNote = workspace.notes.some((n) => Boolean(expandedNotes[n.id]));
     return hasOpenBook || hasOpenNb || hasOpenNote;
   }, [workspace.books, workspace.notebooks, workspace.notes, expandedBooks, expandedNotebooks, expandedNotes]);
@@ -427,7 +423,7 @@ export const HierarchySidebar: React.FC<HierarchySidebarProps> = React.memo(({
                   </button>
                 </div>
                 {workspace.books.map((book) => {
-                  const isBookOpen = expandedBooks[book.id] !== false;
+                  const isBookOpen = Boolean(expandedBooks[book.id]);
                   const bookNotebooks = workspace.notebooks.filter((nb) => nb.bookId === book.id);
                   const bookNotesCount = workspace.notes.filter((n) => n.bookId === book.id).length;
                   const bookAccent = book.accentColor || '#2563EB';
@@ -511,7 +507,7 @@ export const HierarchySidebar: React.FC<HierarchySidebarProps> = React.memo(({
                           className="ml-3.5 pl-2.5 pr-1.5 pb-2 pt-0.5 border-l-2 space-y-1.5"
                         >
                           {bookNotebooks.map((nb) => {
-                            const isNbOpen = expandedNotebooks[nb.id] !== false;
+                            const isNbOpen = Boolean(expandedNotebooks[nb.id]);
                             const nbNotes = workspace.notes.filter((n) => n.notebookId === nb.id);
                             const isNbActive = workspace.activeNotebookId === nb.id;
                             return (
@@ -565,7 +561,7 @@ export const HierarchySidebar: React.FC<HierarchySidebarProps> = React.memo(({
                                   <div className="ml-3 pl-2 border-l border-neutral-200 dark:border-neutral-700/80 space-y-0.5 py-0.5">
                                     {nbNotes.map((note) => {
                                       const isNoteActive = workspace.activeNoteId === note.id;
-                                      const isNoteOpen = expandedNotes[note.id] || isNoteActive;
+                                      const isNoteOpen = Boolean(expandedNotes[note.id]);
                                       const notePages: Page[] = workspace.pages.filter((p) => p.noteId === note.id);
                                       return (
                                         <div key={note.id} className="space-y-0.5">

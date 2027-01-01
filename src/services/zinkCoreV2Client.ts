@@ -70,12 +70,20 @@ export function getZinkCoreV2(): ZinkCoreV2Brain {
     hyperParams: saved?.hyperParams || DEFAULT_HYPERPARAMS,
   });
   if (saved?.customSamples?.length) {
-    brain.classifier.addSamples(saved.customSamples);
+    try {
+      brain.classifier.addSamples(saved.customSamples);
+    } catch {
+      // ignore invalid persisted samples
+    }
   }
   if (saved?.snapshot) {
-    const checksumOk = !saved.checksum || verifySnapshotChecksum(saved.snapshot, saved.checksum);
-    if (checksumOk) {
-      brain.classifier.importSnapshot(saved.snapshot);
+    try {
+      const checksumOk = !saved.checksum || verifySnapshotChecksum(saved.snapshot, saved.checksum);
+      if (checksumOk) {
+        brain.classifier.importSnapshot(saved.snapshot);
+      }
+    } catch {
+      // ignore corrupt persisted snapshot and keep built-in model
     }
   }
   singleton = brain;

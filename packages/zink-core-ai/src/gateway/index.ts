@@ -202,10 +202,24 @@ export function toCoreAiError(err: unknown, fallbackCode: ZkErrorCode = 'ZK-AI-P
   if (msg.includes('ZK-AI-SCHEMA-INVALID')) {
     return { ok: false, code: 'ZK-AI-SCHEMA-INVALID', message: 'Provider response failed schema validation.', retryable: false };
   }
+  if (/<!doctype\s+html|<html\b|text\/html/i.test(msg)) {
+    return {
+      ok: false,
+      code: fallbackCode,
+      message: 'Backend API route unavailable — this site appears to be running as a static frontend without the Express server.',
+      retryable: false,
+    };
+  }
+  const cleanMsg = msg
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/https?:\/\/\S+/g, '[endpoint]')
+    .trim()
+    .slice(0, 180);
   return {
     ok: false,
     code: fallbackCode,
-    message: msg.replace(/https?:\/\/\S+/g, '[endpoint]').slice(0, 180),
+    message: cleanMsg || 'Request failed.',
     retryable: isTransientError(err),
   };
 }

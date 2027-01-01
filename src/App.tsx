@@ -105,7 +105,6 @@ import { instantiateTemplateBlocks, type WorkspaceTemplate } from './services/te
 import type { DomainTemplate } from './services/scientific';
 import { createHandbookBundle, HANDBOOK_BOOK_ID } from './services/handbookBook';
 import { createDocsBookBundle, createTrainingGuidePage, DOCS_BOOK_ID, TRAINING_GUIDE_PAGE_ID } from './services/docsBook';
-import { createShowcaseBookBundle, SHOWCASE_BOOK_ID } from './services/showcaseBook';
 import { FacultyWhiteboardModal } from './components/FacultyWhiteboardModal';
 import { DevPortal } from './components/DevPortal';
 import { StudyHubModal } from './components/StudyHubModal';
@@ -308,26 +307,6 @@ export default function App() {
           };
           try { localStorage.setItem(docsFlag, '1'); } catch { /* ignore */ }
         }
-        const showFlag = 'zink_showcase_book_v1';
-        const showSeeded = (() => {
-          try { return localStorage.getItem(showFlag) === '1'; } catch { return false; }
-        })();
-        if (!showSeeded && !next.books.some((b) => b.id === SHOWCASE_BOOK_ID)) {
-          const sb = createShowcaseBookBundle(next.user.id);
-          next = {
-            ...next,
-            books: [...next.books, sb.book],
-            notebooks: [...next.notebooks, ...sb.notebooks],
-            notes: [...next.notes, ...sb.notes],
-            pages: [...next.pages, ...sb.pages],
-            sources: [...sb.sources, ...next.sources],
-            flashcardSets: [...sb.flashcardSets, ...next.flashcardSets],
-            quizzes: [...sb.quizzes, ...next.quizzes],
-            mindMaps: [...sb.mindMaps, ...next.mindMaps],
-            audioOverviews: [...sb.audioOverviews, ...next.audioOverviews],
-          };
-          try { localStorage.setItem(showFlag, '1'); } catch { /* ignore */ }
-        }
         if (next.books.some((b) => b.id === DOCS_BOOK_ID) && !next.pages.some((p) => p.id === TRAINING_GUIDE_PAGE_ID)) {
           next = {
             ...next,
@@ -355,21 +334,9 @@ export default function App() {
           seed.notes.push(...db.notes);
           seed.pages.push(...db.pages);
         }
-        if (!seed.books.some((b) => b.id === SHOWCASE_BOOK_ID)) {
-          const sb = createShowcaseBookBundle(seed.user.id);
-          seed.books.push(sb.book);
-          seed.notebooks.push(...sb.notebooks);
-          seed.notes.push(...sb.notes);
-          seed.pages.push(...sb.pages);
-          seed.sources.unshift(...sb.sources);
-          seed.flashcardSets.unshift(...sb.flashcardSets);
-          seed.quizzes.unshift(...sb.quizzes);
-          seed.mindMaps.unshift(...sb.mindMaps);
-          seed.audioOverviews.unshift(...sb.audioOverviews);
-        }
         try {
+          localStorage.setItem('zink_handbook_seeded_v1', '1');
           localStorage.setItem('zink_docs_book_v1', '1');
-          localStorage.setItem('zink_showcase_book_v1', '1');
         } catch { /* ignore */ }
         setWorkspace(seed);
       }

@@ -277,6 +277,7 @@ export interface NoteBlock {
   bgColor?: string;
   meta?: {
     calloutTone?: 'info' | 'tip' | 'warning' | 'definition';
+    bold?: boolean;
     codeLang?: string;
     toggleBody?: string;
     url?: string;

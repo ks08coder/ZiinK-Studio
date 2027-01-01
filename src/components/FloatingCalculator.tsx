@@ -95,34 +95,60 @@ export const FloatingCalculator: React.FC<FloatingCalculatorProps> = ({
       {/* Draggable Header */}
       <div
         onPointerDown={(e) => {
+          if ((e.target as HTMLElement | null)?.closest('button, a, input, select, textarea')) {
+            return;
+          }
           dragRef.current = { sx: e.clientX, sy: e.clientY, ox: pos.x, oy: pos.y };
-          e.currentTarget.setPointerCapture(e.pointerId);
+          e.currentTarget.setPointerCapture?.(e.pointerId);
         }}
         onPointerMove={(e) => {
           if (!dragRef.current) return;
-          const nx = Math.max(8, Math.min(window.innerWidth - 296, dragRef.current.ox + (e.clientX - dragRef.current.sx)));
-          const ny = Math.max(8, Math.min(window.innerHeight - 120, dragRef.current.oy + (e.clientY - dragRef.current.sy)));
+          const maxX = Math.max(8, window.innerWidth - 296);
+          const maxY = Math.max(8, window.innerHeight - 120);
+          const nx = Math.max(8, Math.min(maxX, dragRef.current.ox + (e.clientX - dragRef.current.sx)));
+          const ny = Math.max(8, Math.min(maxY, dragRef.current.oy + (e.clientY - dragRef.current.sy)));
           setPos({ x: nx, y: ny });
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          if (dragRef.current) {
+            dragRef.current = null;
+            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          }
+        }}
+        onPointerCancel={() => {
           dragRef.current = null;
         }}
-        className="flex items-center justify-between gap-2 px-3 py-2 border-b zk-border zk-chrome cursor-move"
+        className="flex items-center justify-between gap-2 px-3 py-2 border-b zk-border zk-chrome cursor-move touch-none"
       >
         <div className="flex items-center gap-1.5 text-xs font-semibold">
           <Calculator className="w-3.5 h-3.5 zk-accent-text" />
           <span>{title}</span>
         </div>
-        <div className="flex items-center gap-1">
+        <div
+          className="flex items-center gap-1"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
           <button
             type="button"
             onClick={() => setShowHistory((v) => !v)}
             title="Calculation history"
-            className={`p-1 rounded ${showHistory ? 'zk-accent-soft zk-accent-text' : 'zk-muted zk-hover'}`}
+            aria-label="Calculation history"
+            className={`p-1 rounded cursor-pointer ${showHistory ? 'zk-accent-soft zk-accent-text' : 'zk-muted zk-hover'}`}
           >
             <History className="w-3.5 h-3.5" />
           </button>
-          <button type="button" onClick={onClose} title="Close calculator" className="p-1 rounded zk-muted zk-hover">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            title="Close calculator"
+            aria-label="Close calculator"
+            className="p-1 rounded cursor-pointer zk-muted zk-hover"
+          >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>

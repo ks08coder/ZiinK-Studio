@@ -38,6 +38,14 @@ const LOCAL_SOLO_SCOPE: LocalWorkspaceScope = {
 
 const aiGatewayBreaker = new CircuitBreaker(3, 15_000);
 const scopedAskCache = new ScopedLruCache<unknown>(120, 5 * 60_000);
+let serverHealthState: { ok: boolean; geminiConfigured: boolean; checkedAt: number } | null = null;
+const HEALTH_TTL_MS = 60_000;
+
+function canTryCloudAi(): boolean {
+  if (!serverHealthState) return true;
+  if (Date.now() - serverHealthState.checkedAt > HEALTH_TTL_MS) return true;
+  return serverHealthState.ok && serverHealthState.geminiConfigured;
+}
 
 export function buildScopedAiKey(scope: LocalWorkspaceScope, docId: string): string {
   return `${scope.tenantId}:v${Math.max(1, scope.aclVersion || 1)}:${docId}`;
@@ -63,6 +71,7 @@ export function invalidateAiClientCacheByTenant(tenantId: string): number {
 export function clearAiClientCache(): void {
   scopedAskCache.clear();
   aiGatewayBreaker.reset();
+  serverHealthState = null;
 }
 
 export function getAiGatewayStatus(): { circuitState: string; cacheEntries: number } {
@@ -240,12 +249,20 @@ export function flattenSelectedSources(sources: Source[]): SerializedSourceChunk
   return result;
 }
 
+function extractSafeErrorMessage(raw: string, status: number): string {
+  if (/<!doctype\s+html|<html\b/i.test(raw)) {
+    return `Backend API route unavailable (${status}) — this feature requires the ZiinK Express server.`;
+  }
+  const stripped = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return stripped.slice(0, 180) || `Request failed (${status})`;
+}
+
 async function postJson<T>(
   url: string,
   body: unknown,
-  timeoutMs = 60_000,
+  timeoutMs = 18_000,
   signal?: AbortSignal,
-  maxRetries = 0
+  maxRetries = 1
 ): Promise<T> {
   return executeWithResilience<T>(
     async (innerSignal) => {
@@ -255,40 +272,41 @@ async function postJson<T>(
         body: JSON.stringify(body),
         signal: innerSignal,
       });
-      const contentType = res.headers.get('content-type') || '';
-      const rawText = await res.text();
-      if (!contentType.includes('application/json')) {
-        throw new Error(`Expected JSON from ${url} (${res.status}), got ${contentType || 'non-JSON'}: ${rawText.slice(0, 120)}`);
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      const isJson = contentType.includes('application/json') || contentType.includes('+json');
+
+      if (!isJson) {
+        if (!res.ok) {
+          throw new Error(
+            `Backend API route unavailable (${res.status}) — this feature requires the ZiinK Express server.`
+          );
+        }
+        throw new Error(
+          'Backend API route unavailable on static hosting — this feature requires the ZiinK Express server.'
+        );
       }
-      const data = rawText ? JSON.parse(rawText) : {};
+
+      const rawText = await res.text();
+      let data: unknown = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error(
+          res.ok
+            ? 'Invalid JSON response from backend server.'
+            : extractSafeErrorMessage(rawText, res.status)
+        );
+      }
+
       if (!res.ok) {
-        const msg = (data as { error?: string })?.error || `Request failed (${res.status})`;
-        throw new Error(msg);
+        const errField =
+          data && typeof data === 'object' && 'error' in data
+            ? String((data as { error?: unknown }).error || '')
+            : '';
+        throw new Error(extractSafeErrorMessage(errField || `Request failed (${res.status})`, res.status));
       }
       return data as T;
     },
-// async function postJson<T>(
-//   url: string,
-//   body: unknown,
-//   timeoutMs = 18_000,
-//   signal?: AbortSignal,
-//   maxRetries = 1
-// ): Promise<T> {
-//   return executeWithResilience<T>(
-//     async (innerSignal) => {
-//       const res = await fetch(url, {
-//         method: 'POST',
-//         headers: { 'Content-Type': 'application/json' },
-//         body: JSON.stringify(body),
-//         signal: innerSignal,
-//       });
-//       const data = await res.json().catch(() => ({}));
-//       if (!res.ok) {
-//         const msg = (data as { error?: string })?.error || `Request failed (${res.status})`;
-//         throw new Error(msg);
-//       }
-//       return data as T;
-//     },
     {
       timeoutMs,
       maxRetries,
@@ -311,8 +329,36 @@ export async function checkServerHealth(): Promise<{
   geminiConfigured: boolean;
   models: { text: string; tts: string; transcribe: string };
 }> {
-  const res = await fetch('/api/health');
-  return res.json();
+  try {
+    const res = await fetch('/api/health');
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !contentType.includes('application/json')) {
+      serverHealthState = { ok: false, geminiConfigured: false, checkedAt: Date.now() };
+      return {
+        ok: false,
+        geminiConfigured: false,
+        models: { text: 'local', tts: 'browser-speech', transcribe: 'unavailable' },
+      };
+    }
+    const parsed = (await res.json()) as {
+      ok: boolean;
+      geminiConfigured: boolean;
+      models: { text: string; tts: string; transcribe: string };
+    };
+    serverHealthState = {
+      ok: Boolean(parsed?.ok),
+      geminiConfigured: Boolean(parsed?.geminiConfigured),
+      checkedAt: Date.now(),
+    };
+    return parsed;
+  } catch {
+    serverHealthState = { ok: false, geminiConfigured: false, checkedAt: Date.now() };
+    return {
+      ok: false,
+      geminiConfigured: false,
+      models: { text: 'local', tts: 'browser-speech', transcribe: 'unavailable' },
+    };
+  }
 }
 
 export async function fetchUrlSource(url: string): Promise<{
@@ -403,7 +449,7 @@ export async function callZinkChat(params: {
         allowWebSearch: Boolean(params.allowWebSearch),
         responseMode: params.responseMode,
       },
-      45_000,
+      18_000,
       params.signal
     );
   } catch (err) {
@@ -472,7 +518,7 @@ export async function callBlockAction(params: {
         noteContext: params.noteContext,
         sources: flattenSelectedSources(params.sources).map((s) => ({ ...s, text: sanitizeForFence(s.text) })),
       },
-      45_000,
+      18_000,
       params.signal
     );
   } catch (err) {
@@ -507,6 +553,163 @@ export async function callBlockAction(params: {
   }
 }
 
+const ARTIFACT_LABELS: Record<GeneratorKind, string> = {
+  study_guide: 'Study Guide',
+  summary: 'Executive Summary',
+  briefing: 'Briefing Doc',
+  research_report: 'Research Report',
+  faq: 'FAQ',
+  timeline: 'Timeline',
+  key_takeaways: 'Key Takeaways',
+  structured_notes: 'Structured Notes',
+  comparison_table: 'Comparison Table',
+  glossary: 'Glossary',
+  blog_post: 'Blog Draft',
+  slide_deck: 'Slide Deck Outline',
+  infographic_spec: 'Infographic Spec',
+  video_script: 'Video Script',
+  custom_report: 'Custom Report',
+};
+
+function localGenerateArtifact(params: {
+  kind: GeneratorKind;
+  noteContext?: string;
+  sources: Source[];
+  customFocus?: string;
+}): {
+  title: string;
+  contentMarkdown: string;
+  notFoundNotes?: string;
+  citations: CitationRef[];
+} {
+  const brain = getZinkCoreV2();
+  const flat = flattenSelectedSources(params.sources);
+  const focus = (params.customFocus || '').trim();
+  const corpus = [params.noteContext || '', ...flat.map((s) => s.text)]
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join('\n\n');
+  const label = ARTIFACT_LABELS[params.kind] || 'Generated Report';
+
+  const citations: CitationRef[] = flat.slice(0, 6).map((s) => ({
+    sourceId: s.sourceId,
+    sourceTitle: s.sourceTitle,
+    location: s.location,
+    excerpt: s.text.slice(0, 180),
+  }));
+
+  if (!corpus) {
+    return {
+      title: `${label} (No Source Content)`,
+      contentMarkdown:
+        'Add text to your active note or select at least one source, then try generating again.',
+      notFoundNotes: 'No selected sources or note text found for local generation.',
+      citations: [],
+    };
+  }
+
+  const tr = brain.summarize(corpus, params.kind === 'summary' ? 6 : 8, focus || undefined);
+  const keySentences = tr.keySentences.map((s) => s.text.trim()).filter(Boolean);
+  const keyTerms = tr.keyTerms.slice(0, 12);
+  const lecture = brain.structureLecture(corpus);
+  const topicTitle = focus || lecture.title || keyTerms[0] || 'Workspace Notes';
+  const title = `${label}: ${topicTitle.slice(0, 60)}`;
+  const footer =
+    '\n\n---\n> *Generated locally in your browser by **ZiinK Core v2** (backend AI server unavailable).*';
+
+  const fallbackLines = keySentences.length > 0 ? keySentences : [corpus.slice(0, 320)];
+  let body = '';
+
+  switch (params.kind) {
+    case 'summary':
+      body = `## Summary\n\n${fallbackLines.slice(0, 5).map((s) => `- ${s}`).join('\n')}\n\n### Core Terms\n${keyTerms.join(' · ') || '—'}`;
+      break;
+    case 'key_takeaways':
+      body = `## Key Takeaways\n\n${fallbackLines.slice(0, 7).map((s, i) => `${i + 1}. ${s}`).join('\n')}`;
+      break;
+    case 'study_guide': {
+      const deck = brain.flashcards(flat, params.noteContext || corpus, 5);
+      const reviewQs = deck.cards.map((c, i) => `${i + 1}. **${c.front}**\n   - *Key point:* ${c.back}`).join('\n');
+      body = `## Overview\n\n${fallbackLines.slice(0, 4).map((s) => `- ${s}`).join('\n')}\n\n## Key Concepts\n${keyTerms.map((t) => `- **${t}**`).join('\n') || '- Review highlighted terms in your notes.'}\n\n## Review Questions\n${reviewQs || '1. Summarize the main ideas in your own words.'}`;
+      break;
+    }
+    case 'briefing':
+      body = `## Executive Brief\n\n${fallbackLines.slice(0, 3).join(' ')}\n\n## Highlights\n${fallbackLines.slice(0, 6).map((s) => `- ${s}`).join('\n')}\n\n## Recommended Next Steps\n${(lecture.actionItems.length ? lecture.actionItems : ['Verify supporting figures across sources.', 'Expand open questions into dedicated notes.']).map((a) => `- [ ] ${a}`).join('\n')}`;
+      break;
+    case 'faq': {
+      const deck = brain.flashcards(flat, params.noteContext || corpus, 6);
+      body = deck.cards.length
+        ? deck.cards.map((c) => `### Q: ${c.front}\n${c.back}`).join('\n\n')
+        : fallbackLines.slice(0, 4).map((s, i) => `### Q${i + 1}: What should I remember about ${keyTerms[i] || 'this topic'}?\n${s}`).join('\n\n');
+      break;
+    }
+    case 'timeline': {
+      const dated = corpus
+        .split(/(?<=[.!?])\s+|\n+/)
+        .map((line) => line.trim())
+        .filter((line) => /\b(1[89]\d{2}|20\d{2}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|step\s*\d+|phase\s*\d+)\b/i.test(line))
+        .slice(0, 10);
+      const items = dated.length > 0 ? dated : fallbackLines.slice(0, 6);
+      body = `## Chronology / Sequence\n\n${items.map((item, i) => `- **Stage ${i + 1}:** ${item}`).join('\n')}`;
+      break;
+    }
+    case 'structured_notes':
+      body = lecture.markdown || `## Structured Notes\n\n${fallbackLines.map((s) => `- ${s}`).join('\n')}`;
+      break;
+    case 'comparison_table': {
+      const audit = brain.auditContradictions(focus || 'key differences', flat.length ? flat : [{ sourceId: 'note', sourceTitle: 'Active Note', location: 'Note', text: corpus }]);
+      const rows = flat.slice(0, 5).map((s) => {
+        const snippet = s.text.replace(/\|/g, ' ').replace(/\s+/g, ' ').slice(0, 120);
+        return `| ${s.sourceTitle.replace(/\|/g, ' ')} | ${s.location.replace(/\|/g, ' ')} | ${snippet}... |`;
+      });
+      body = rows.length
+        ? `## Source Comparison\n\n| Source | Section | Key Excerpt |\n| --- | --- | --- |\n${rows.join('\n')}\n\n### Cross-Source Notes\n${audit.overview}`
+        : `## Concept Breakdown\n\n| Term | Summary |\n| --- | --- |\n${keyTerms.slice(0, 6).map((t, i) => `| ${t} | ${(fallbackLines[i] || fallbackLines[0] || '').replace(/\|/g, ' ').slice(0, 110)} |`).join('\n')}`;
+      break;
+    }
+    case 'glossary': {
+      const deck = brain.flashcards(flat, params.noteContext || corpus, 8);
+      const entries = keyTerms.slice(0, 10).map((term, i) => {
+        const match = fallbackLines.find((l) => l.toLowerCase().includes(term.toLowerCase())) || deck.cards[i]?.back || fallbackLines[i % fallbackLines.length];
+        return `- **${term}:** ${match}`;
+      });
+      body = `## Glossary\n\n${entries.join('\n') || fallbackLines.map((s) => `- ${s}`).join('\n')}`;
+      break;
+    }
+    case 'slide_deck':
+      body = `## Slide 1: ${topicTitle}\n- Key theme: ${fallbackLines[0] || ''}\n\n` +
+        fallbackLines.slice(1, 6).map((s, i) => `## Slide ${i + 2}: ${keyTerms[i] || `Point ${i + 1}`}\n- ${s}`).join('\n\n') +
+        `\n\n## Final Slide: Takeaways\n${keyTerms.slice(0, 4).map((t) => `- ${t}`).join('\n')}`;
+      break;
+    case 'infographic_spec':
+      body = `## Visual Concept\n- **Title:** ${topicTitle}\n- **Core Keywords:** ${keyTerms.slice(0, 6).join(', ')}\n\n## Sections\n${fallbackLines.slice(0, 5).map((s, i) => `${i + 1}. **Block ${i + 1}:** ${s}`).join('\n')}`;
+      break;
+    case 'video_script':
+      body = `## Hook\n> "${fallbackLines[0] || topicTitle}"\n\n## Main Beats\n${fallbackLines.slice(1, 6).map((s, i) => `### Scene ${i + 1}\n${s}`).join('\n\n')}\n\n## Outro\nWrap up by highlighting: ${keyTerms.slice(0, 4).join(', ')}.`;
+      break;
+    case 'blog_post':
+      body = `# ${topicTitle}\n\n${fallbackLines[0] || ''}\n\n## Key Ideas\n\n${fallbackLines.slice(1, 6).map((s) => `${s}\n`).join('\n')}\n## Wrapping Up\n\nCore concepts to revisit: ${keyTerms.slice(0, 5).join(', ') || topicTitle}.`;
+      break;
+    case 'research_report':
+    case 'custom_report':
+    default: {
+      const audit = flat.length >= 2
+        ? brain.auditContradictions(focus || topicTitle, flat)
+        : null;
+      body = `## Objective${focus ? `\n${focus}\n` : `\nSynthesize insights around **${topicTitle}**.`}\n\n## Findings\n${fallbackLines.map((s) => `- ${s}`).join('\n')}\n\n## Key Terms\n${keyTerms.join(' · ') || '—'}` +
+        (audit ? `\n\n## Cross-Source Audit\n${audit.overview}` : '');
+      break;
+    }
+  }
+
+  return {
+    title,
+    contentMarkdown: `${body}${footer}`,
+    notFoundNotes: 'Generated locally via ZiinK Core v2 while the Express AI backend is unavailable.',
+    citations,
+  };
+}
+
 export async function callGenerateArtifact(params: {
   kind: GeneratorKind;
   noteContext?: string;
@@ -518,12 +721,30 @@ export async function callGenerateArtifact(params: {
   notFoundNotes?: string;
   citations: CitationRef[];
 }> {
-  return postJson('/api/ai/generate', {
-    kind: params.kind,
-    noteContext: params.noteContext,
-    sources: flattenSelectedSources(params.sources),
-    customFocus: params.customFocus,
-  });
+  if (!canTryCloudAi()) return localGenerateArtifact(params);
+  try {
+    const res = await postJson<{
+      title: string;
+      contentMarkdown: string;
+      notFoundNotes?: string;
+      citations: CitationRef[];
+    }>(
+      '/api/ai/generate',
+      {
+        kind: params.kind,
+        noteContext: params.noteContext,
+        sources: flattenSelectedSources(params.sources),
+        customFocus: params.customFocus,
+      },
+      15_000,
+      undefined,
+      0
+    );
+    if (!res?.contentMarkdown?.trim()) return localGenerateArtifact(params);
+    return res;
+  } catch {
+    return localGenerateArtifact(params);
+  }
 }
 
 export async function callGenerateFlashcards(params: {
@@ -535,17 +756,7 @@ export async function callGenerateFlashcards(params: {
   title: string;
   cards: Array<Omit<Flashcard, 'id' | 'mastery'>>;
 }> {
-  try {
-    return await postJson('/api/ai/flashcards', {
-      count: params.count,
-      difficulty: params.difficulty,
-      noteContext: params.noteContext,
-      sources: flattenSelectedSources(params.sources),
-    });
-  // } catch {
-  //   const deck = getZinkCoreV2().flashcards(flattenSelectedSources(params.sources), params.noteContext || '', params.count);
-  } catch (err) {
-    console.warn('[ZiinK AI] /api/ai/flashcards failed, using local fallback:', err);
+  const localDeck = () => {
     const deck = getZinkCoreV2().flashcards(flattenSelectedSources(params.sources), params.noteContext || '', params.count);
     return {
       title: deck.title,
@@ -558,6 +769,25 @@ export async function callGenerateFlashcards(params: {
           : undefined,
       })),
     };
+  };
+  if (!canTryCloudAi()) return localDeck();
+  try {
+    const res = await postJson<{ title: string; cards: Array<Omit<Flashcard, 'id' | 'mastery'>> }>(
+      '/api/ai/flashcards',
+      {
+        count: params.count,
+        difficulty: params.difficulty,
+        noteContext: params.noteContext,
+        sources: flattenSelectedSources(params.sources),
+      },
+      15_000,
+      undefined,
+      0
+    );
+    if (!Array.isArray(res?.cards) || res.cards.length === 0) return localDeck();
+    return res;
+  } catch {
+    return localDeck();
   }
 }
 
@@ -570,14 +800,7 @@ export async function callGenerateQuiz(params: {
   title: string;
   questions: Array<Omit<QuizQuestion, 'id'>>;
 }> {
-  try {
-    return await postJson('/api/ai/quiz', {
-      count: params.count,
-      difficulty: params.difficulty,
-      noteContext: params.noteContext,
-      sources: flattenSelectedSources(params.sources),
-    });
-  } catch {
+  const localQuiz = () => {
     const quiz = getZinkCoreV2().quiz(flattenSelectedSources(params.sources), params.noteContext || '', params.count);
     return {
       title: quiz.title,
@@ -593,6 +816,25 @@ export async function callGenerateQuiz(params: {
           : undefined,
       })),
     };
+  };
+  if (!canTryCloudAi()) return localQuiz();
+  try {
+    const res = await postJson<{ title: string; questions: Array<Omit<QuizQuestion, 'id'>> }>(
+      '/api/ai/quiz',
+      {
+        count: params.count,
+        difficulty: params.difficulty,
+        noteContext: params.noteContext,
+        sources: flattenSelectedSources(params.sources),
+      },
+      15_000,
+      undefined,
+      0
+    );
+    if (!Array.isArray(res?.questions) || res.questions.length === 0) return localQuiz();
+    return res;
+  } catch {
+    return localQuiz();
   }
 }
 
@@ -601,8 +843,9 @@ export async function callGradeAnswer(params: {
   expectedAnswer: string;
   userAnswer: string;
 }): Promise<{ isCorrect: boolean; feedback: string }> {
+  if (!canTryCloudAi()) return localGradeAnswer(params.expectedAnswer, params.userAnswer);
   try {
-    return await postJson('/api/ai/grade-answer', params);
+    return await postJson('/api/ai/grade-answer', params, 10_000, undefined, 0);
   } catch {
     return localGradeAnswer(params.expectedAnswer, params.userAnswer);
   }
@@ -613,15 +856,27 @@ export async function callGenerateMindMap(params: {
   noteContext?: string;
   sources: Source[];
 }): Promise<{ title: string; root: MindMapNode }> {
-  try {
-    return await postJson('/api/ai/mindmap', {
-      focusTopic: params.focusTopic,
-      noteContext: params.noteContext,
-      sources: flattenSelectedSources(params.sources),
-    });
-  } catch {
+  const localMap = () => {
     const mm = getZinkCoreV2().mindmap(flattenSelectedSources(params.sources), params.noteContext || '', params.focusTopic || '');
     return mm as { title: string; root: MindMapNode };
+  };
+  if (!canTryCloudAi()) return localMap();
+  try {
+    const res = await postJson<{ title: string; root: MindMapNode }>(
+      '/api/ai/mindmap',
+      {
+        focusTopic: params.focusTopic,
+        noteContext: params.noteContext,
+        sources: flattenSelectedSources(params.sources),
+      },
+      15_000,
+      undefined,
+      0
+    );
+    if (!res?.root?.label) return localMap();
+    return res;
+  } catch {
+    return localMap();
   }
 }
 
@@ -639,13 +894,58 @@ export async function callGenerateAudioOverview(params: {
   audioEngine: 'gemini-tts' | 'browser-speech';
   audioNotice?: string;
 }> {
-  return postJson('/api/ai/audio-overview', {
-    length: params.length,
-    audioStyle: params.audioStyle || 'deep_dive',
-    synthesizeAudio: params.synthesizeAudio,
-    noteContext: params.noteContext,
-    sources: flattenSelectedSources(params.sources),
-  });
+  const localAudio = () => {
+    const brain = getZinkCoreV2();
+    const flat = flattenSelectedSources(params.sources);
+    const corpus = [params.noteContext || '', ...flat.map((s) => s.text)].filter(Boolean).join('\n\n');
+    const maxTurns = params.length === 'short' ? 4 : params.length === 'deep' ? 8 : 6;
+    const summary = brain.summarize(corpus || 'Add notes or select sources to build an audio overview.', maxTurns);
+    const sentences = summary.keySentences.map((s) => s.text.trim()).filter(Boolean);
+    const topic = summary.keyTerms[0] || 'your notes';
+    const turns: AudioTurn[] = [
+      { speaker: 'Alex', text: `Welcome back. Today we are walking through ${topic}.` },
+      ...sentences.slice(0, maxTurns - 2).map((line, i): AudioTurn => ({
+        speaker: i % 2 === 0 ? 'Sam' : 'Alex',
+        text: i === 0 ? `The first big takeaway is: ${line}` : line,
+      })),
+      { speaker: maxTurns % 2 === 0 ? 'Sam' : 'Alex', text: 'That covers the core points locally. Open your notes to dive deeper.' },
+    ];
+    const scriptMarkdown = turns.map((t) => `**${t.speaker}:** ${t.text}`).join('\n\n');
+    return {
+      title: `Local Audio Overview: ${topic}`,
+      turns,
+      scriptMarkdown,
+      audioEngine: 'browser-speech' as const,
+      audioNotice: 'Script generated locally by ZiinK Core v2 (played with browser speech).',
+    };
+  };
+  if (!canTryCloudAi()) return localAudio();
+  try {
+    const res = await postJson<{
+      title: string;
+      turns: AudioTurn[];
+      scriptMarkdown: string;
+      wavBase64?: string;
+      audioEngine: 'gemini-tts' | 'browser-speech';
+      audioNotice?: string;
+    }>(
+      '/api/ai/audio-overview',
+      {
+        length: params.length,
+        audioStyle: params.audioStyle || 'deep_dive',
+        synthesizeAudio: params.synthesizeAudio,
+        noteContext: params.noteContext,
+        sources: flattenSelectedSources(params.sources),
+      },
+      18_000,
+      undefined,
+      0
+    );
+    if (!Array.isArray(res?.turns) || res.turns.length === 0) return localAudio();
+    return res;
+  } catch {
+    return localAudio();
+  }
 }
 
 export async function callTranscribeMedia(params: {
@@ -670,7 +970,43 @@ export async function callReadDocument(params: {
   keyPoints: string[];
   equations: string[];
 }> {
-  return postJson('/api/ai/read-document', params);
+  try {
+    return await postJson('/api/ai/read-document', params);
+  } catch (err) {
+    const text = (params.extractedText || '').trim();
+    if (!text) {
+      throw err instanceof Error
+        ? err
+        : new Error('Image OCR requires the ZiinK Express server. On static hosting, try a text-based PDF page.');
+    }
+    const brain = getZinkCoreV2();
+    const lec = brain.structureLecture(text);
+    const sum = brain.summarize(text, 5, params.question);
+    const keyPoints = sum.keySentences.map((s) => s.text.trim()).filter(Boolean);
+    const equations = lec.equations || [];
+    let markdown = '';
+    if (params.mode === 'qa' && params.question) {
+      const qa = brain.ask({
+        question: params.question,
+        sources: [{ sourceId: 'doc_page', sourceTitle: params.pageLabel || 'Document Page', location: 'Current Page', text }],
+        allowCloudEscalation: false,
+        allowWebSearch: false,
+      });
+      markdown = `${qa.answer}\n\n> *Answered locally via ZiinK Core v2.*`;
+    } else if (params.mode === 'formulas') {
+      markdown = equations.length
+        ? `## Detected Formulas\n\n${equations.map((eq) => `- \`${eq}\``).join('\n')}`
+        : 'No explicit formulas detected in extracted page text (backend vision OCR unavailable).';
+    } else {
+      markdown = `## ${params.pageLabel || 'Document Page'} (Local Read)\n\n${keyPoints.map((p) => `- ${p}`).join('\n') || text.slice(0, 600)}\n\n> *Extracted locally from PDF text via ZiinK Core v2.*`;
+    }
+    return {
+      markdown,
+      extractedText: text,
+      keyPoints,
+      equations,
+    };
+  }
 }
 
 export async function callAiAutocomplete(params: {
@@ -723,7 +1059,32 @@ export async function callAiAutocomplete(params: {
     };
   }
 
-  return postJson('/api/ai/autocomplete', params, 4_500, params.signal, 0);
+  try {
+    return await postJson('/api/ai/autocomplete', params, 4_500, params.signal, 0);
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError' || String(err).includes('ZK-AI-STALE-ABORTED')) throw err;
+    const res = defaultZinkCoreAi.continueText({
+      text: cleanPrefix,
+      noteContext: params.noteContext || '',
+      noteId: params.noteId,
+      blockId: params.blockId,
+      cursorOffset: params.cursorOffset,
+    });
+    return {
+      completion: res.routedToAsk ? '' : res.completion,
+      engine: res.engine,
+      latencyMs: res.latencyMs,
+      winnerSource: res.winnerSource,
+      echoFilteredCount: res.echoFilteredCount,
+      repeatBlockedCount: res.repeatBlockedCount,
+      distinct2: res.distinct2,
+      distinct3: res.distinct3,
+      noteEchoRate: res.noteEchoRate,
+      escalatedTier: 'local',
+      routedToAsk: res.routedToAsk,
+      reasonCode: res.reasonCode,
+    };
+  }
 }
 
 export interface ZinkCoreSynthesisResult {
@@ -821,7 +1182,7 @@ export async function callZinkCoreAsk(params: {
         allowWebSearch: Boolean(params.allowWebSearch),
         responseMode: params.responseMode,
       },
-      45_000,
+      18_000,
       params.signal
     );
   } catch (err) {
@@ -885,7 +1246,7 @@ export async function callZinkCoreFastChat(params: {
         allowWebSearch: Boolean(params.allowWebSearch),
         userMemory: params.userMemory,
       },
-      45_000,
+      18_000,
       params.signal
     );
   } catch (err) {
@@ -961,7 +1322,7 @@ export async function callZinkCoreV2Ask(params: {
         allowWebSearch: Boolean(params.allowWebSearch),
         responseMode: params.responseMode,
       },
-      35_000,
+      12_000,
       params.signal
     );
   } catch (err) {

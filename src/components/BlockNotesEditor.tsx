@@ -1152,7 +1152,12 @@ export const BlockNotesEditor: React.FC<BlockNotesEditorProps> = ({
           }
           if (b.type === 'callout' || b.type === 'quote') {
             return (
-              <blockquote key={b.id} className="print-page-break my-2 px-3.5 py-2 rounded-md border border-neutral-300 text-sm whitespace-pre-wrap italic">
+              <blockquote
+                key={b.id}
+                className={`print-page-break my-2 px-3.5 py-2 rounded-md border border-neutral-300 text-sm whitespace-pre-wrap ${
+                  b.meta?.bold ? 'font-bold not-italic' : 'italic'
+                }`}
+              >
                 {b.content}
               </blockquote>
             );
@@ -3088,7 +3093,9 @@ export const BlockNotesEditor: React.FC<BlockNotesEditorProps> = ({
                                 insertAfter(block.id, 'paragraph');
                               }
                             }}
-                            className="w-full bg-transparent resize-none overflow-hidden focus:outline-none text-sm leading-relaxed"
+                            className={`w-full bg-transparent resize-none overflow-hidden focus:outline-none text-sm leading-relaxed ${
+                              block.meta?.bold ? 'font-bold' : ''
+                            }`}
                           />
                         </div>
                       );

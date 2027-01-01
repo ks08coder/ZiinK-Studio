@@ -36,7 +36,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const isProd = process.env.NODE_ENV === 'production';
+const isBundledServer = path.basename(__filename) === 'server.js';
+const distIndexExists = fs.existsSync(path.resolve(__dirname, 'dist', 'index.html'));
+const isProd = process.env.NODE_ENV === 'production' || (isBundledServer && distIndexExists);
 
 // Shared Gemini client (default v1beta via SDK 2.x)
 const ai = new GoogleGenAI({
@@ -268,12 +270,11 @@ async function startServer() {
   });
   app.use(express.json({ limit: '25mb' }));
   app.use(apiTelemetryMiddleware);
-app.use('/api/health', (_req, _res, next) => next());
-app.use('/api/', createRateLimiter(600, 60_000));
-app.use('/api/admin/', createRateLimiter(120, 60_000));
-app.use('/api/dev/', createRateLimiter(120, 60_000));
-app.use('/api/sources/', createRateLimiter(90, 60_000));
-app.use('/api/ai/', createRateLimiter(180, 60_000));
+  app.use('/api/', createRateLimiter(180, 60_000));
+  app.use('/api/admin/', createRateLimiter(45, 60_000));
+  app.use('/api/dev/', createRateLimiter(45, 60_000));
+  app.use('/api/sources/', createRateLimiter(25, 60_000));
+  app.use('/api/ai/', createRateLimiter(45, 60_000));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
@@ -1757,6 +1758,9 @@ Operate like an independent domain-specialized academic engine:
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
+    app.all('/api/*', (req: Request, res: Response) => {
+      res.status(404).json({ error: `API route not found: ${req.method} ${req.path}` });
+    });
     app.get('*', (_req: Request, res: Response) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {

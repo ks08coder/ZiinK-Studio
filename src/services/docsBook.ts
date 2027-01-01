@@ -26,10 +26,10 @@ export function createDocsBookBundle(ownerId: string): {
   const book: Book = {
     id: DOCS_BOOK_ID,
     ownerId,
-    title: 'ZiinK Studio Docs & Reports',
-    description: 'Complete documentation, ZiinK Core v1.1 architecture, competitive comparison report, and publish-readiness audit.',
+    title: 'ZiinK Studio Documentation',
+    description: 'Formal technical documentation, architecture reference, system specifications, and verification reports for ZiinK Studio.',
     accentColor: '#7C2D3F',
-    isFavorite: true,
+    isFavorite: false,
     createdAt: now,
     updatedAt: now,
     lastOpenedAt: now,
